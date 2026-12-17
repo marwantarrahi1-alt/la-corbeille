@@ -1,0 +1,23 @@
+{
+  "name": "la-corbeille",
+  "version": "1.0.0",
+  "description": "La Corbeille : jeu de simulation de marché en ligne, joué au téléphone dans des salles privées.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "license": "UNLICENSED"
+}
