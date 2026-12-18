@@ -73,11 +73,14 @@ Si le téléphone n'arrive pas à ouvrir la page :
    laisse **« Je joue aussi »** activé et choisis ton pseudo : tu auras ta carte, comme les autres.
 2. Dans la salle d'attente, clique sur **« +4 robots »** (bouton visible uniquement en mode test).
 3. Clique sur **« Lancer la partie »**, puis **« Lancer le tour »** (boutons en haut de ton écran de jeu).
-4. Chacun parle à son tour. Chacun parle à son tour (ordre tiré au hasard) :
+4. Chacun parle à son tour (ordre tiré au hasard) :
    quand c'est à un robot, il annonce « j'achète à X – je vends à Y » autour de son estimation ;
-   quand c'est à toi, tu annonces tes deux prix. Les autres répondent **Deal !** ou **Passe**.
+   quand c'est à toi, tu annonces tes deux prix et le nombre de deals que tu acceptes (1, 2 ou 3).
+   Les autres répondent **Deal !** ou **Passe** avant la fin du minuteur (15 s par défaut,
+   réglable dans la salle d'attente : 10, 15, 20 ou 30 s ; le double pour annoncer).
+   Si personne ne prend, l'annonceur retente avec un autre prix (3 essais au plus).
    Quand tout le monde a parlé, c'est « Stop ! » et l'animateur peut révéler.
-   S'il y a un blocage (quelqu'un ne répond pas), l'animateur clique **« Joueur suivant »**.
+   L'animateur peut aussi cliquer **« Joueur suivant »** pour aller plus vite.
 
 Pour un grand groupe, désactive « Je joue aussi » : tu obtiens l'écran animateur à projeter (sans carte).
 Astuce : sur un même navigateur, un onglet animateur + un onglet joueur fonctionnent.
@@ -87,11 +90,12 @@ Pour deux joueurs humains sur le même ordinateur, utilise une fenêtre privée 
 ```
 npm test
 ```
-Il simule un animateur et 5 joueurs, joue 2 tours et vérifie 85 points :
+Il simule un animateur et 5 joueurs, joue 2 tours et vérifie 101 points :
 aucune carte d'un autre joueur ni la somme n'est envoyée avant la révélation
-(chaque message reçu est inspecté), 3 deals au plus par annonce, limite de position ±3,
-prix invalides refusés, calcul des gains, reconnexion. Il doit finir par
-`✅ 62 vérifications réussies.`
+(chaque message reçu est inspecté), 3 deals au plus par annonce (ou moins, au choix),
+minuteur, 3 essais si personne ne prend, limite de position ±3,
+prix invalides refusés, calcul des gains, personnages, reconnexion. Il doit finir par
+`✅ 101 vérifications réussies.`
 
 ---
 
@@ -228,7 +232,7 @@ Ce n'est normalement pas nécessaire.
 
 ## D. Vérifications avant de jouer avec un vrai groupe
 
-- [ ] `npm test` affiche `✅ 62 vérifications réussies.`
+- [ ] `npm test` affiche `✅ 101 vérifications réussies.`
 - [ ] Une partie complète en mode test (`?demo=1`) avec ton téléphone + 4 robots : retourner sa carte, annoncer à son tour, Deal / Passe, limite ±3, Stop, révélation, débrief, export CSV.
 - [ ] Le site en ligne s'ouvre en **HTTPS** sur un iPhone ET un Android, en Wi-Fi ET en 4G/5G.
 - [ ] Sur Render gratuit : site ouvert **10 minutes avant**, `/sante` répond.
@@ -249,7 +253,10 @@ Ce n'est normalement pas nécessaire.
 
 - Paquet de 40 cartes (4 × 1 à 10), mélangé avec un générateur cryptographique, 1 carte par joueur sans remise, nouveau paquet à chaque tour.
 - Une offre d'achat et une offre de vente maximum par joueur : une nouvelle offre remplace l'ancienne du même côté. Achat < vente obligatoire.
-- « Deal ! » = 1 contrat. Une annonce peut recevoir 3 deals au plus (3 joueurs différents, 1 contrat chacun, achat et vente confondus) ; les 3 premiers messages arrivés au serveur l'emportent, le 4e est refusé.
+- « Deal ! » = 1 contrat. Une annonce peut recevoir 3 deals au plus (3 joueurs différents, 1 contrat chacun, achat et vente confondus) ; l'annonceur peut choisir 1 ou 2 à la place. Les premiers messages arrivés au serveur l'emportent, les suivants sont refusés.
+- Minuteur réglable par l'animateur (10, 15, 20 ou 30 s pour répondre, le double pour annoncer) : à zéro, ceux qui n'ont pas répondu passent ; un annonceur muet perd la parole.
+- Si une annonce ne reçoit aucun deal, l'annonceur retente avec un autre prix (3 essais en tout), ou passe son tour.
+- Chaque joueur choisit un personnage (12 animaux) en entrant son pseudo ; les robots en reçoivent un au hasard. Quand une annonce atteint son nombre de deals, une pluie de billets traverse l'écran.
 - Position = achats − ventes, remise à 0 à chaque tour, bornée à [−3 ; +3] pour l'acheteur comme pour le vendeur. Les offres qui ne pourraient plus être honorées sont retirées automatiquement.
 - Gains : achat au prix P → Somme − P ; vente au prix P → P − Somme.
 - Prix : Trader du jour (meilleur total), Gestionnaire de risque (pire tour le moins mauvais), Teneur de marché (plus de deals). Ex-aequo : tous cités.

@@ -13,19 +13,17 @@
 <body>
   <!-- Intro au lancement du site (une fois par visite, touche pour passer) -->
   <div id="intro" class="intro" aria-hidden="true">
+    <svg id="intro-fond" class="intro-fond" viewBox="0 0 360 740" preserveAspectRatio="xMidYMid slice"></svg>
     <div class="intro-centre">
       <div class="intro-logo"><img src="logo.png" alt="" width="92" height="92"></div>
+      <!-- Trois bougies de bourse qui se retournent et deviennent les cartes du jeu -->
       <div class="intro-cartes">
-        <span class="intro-carte rouge"><b>7</b><i>♥</i></span>
-        <span class="intro-carte"><b>A</b><i>♠</i></span>
-        <span class="intro-carte rouge"><b>10</b><i>♦</i></span>
+        <div class="intro-pied"><span class="intro-bougie hausse" style="--h:96px"></span><span class="intro-carte rouge"><small>7<i>♥</i></small><b>7</b></span></div>
+        <div class="intro-pied"><span class="intro-bougie baisse" style="--h:130px"></span><span class="intro-carte"><small>A<i>♠</i></small><b>A</b></span></div>
+        <div class="intro-pied"><span class="intro-bougie hausse" style="--h:150px"></span><span class="intro-carte rouge"><small>10<i>♦</i></small><b>10</b></span></div>
       </div>
       <div class="intro-sur">Le jeu de</div>
       <div class="intro-nom">La Corbeille</div>
-      <svg class="intro-courbe" viewBox="0 0 240 50" preserveAspectRatio="none">
-        <polyline points="0,38 22,34 40,40 62,26 84,30 104,18 126,24 150,12 172,20 196,8 216,14 240,4" />
-        <circle cx="240" cy="4" r="5" />
-      </svg>
     </div>
     <div class="intro-passer">Touche l&#8217;&#233;cran pour commencer</div>
   </div>
@@ -43,6 +41,7 @@
       <div id="res-annonce" class="res-annonce" aria-live="polite"></div>
     </div>
     <div id="res-podium" class="podium scene"></div>
+    <ol id="res-suite" class="res-suite" aria-label="Suite du classement"></ol>
     <div id="res-moi" class="res-moi">
       <div id="res-sur" class="res-sur">Ton résultat</div>
       <div id="res-titre" class="res-titre"></div>
@@ -124,12 +123,13 @@
           <h2><span class="num-regle">3.</span> Un tour de jeu</h2>
           <ol class="etapes">
             <li><strong>Distribution :</strong> ta carte arrive face cachée. Touche-la pour la retourner : tu ne vois que la tienne.</li>
-            <li><strong>Chacun parle à son tour</strong> (pas de chrono, l’ordre est tiré au hasard) :
+            <li><strong>Chacun parle à son tour</strong> (l’ordre est tiré au hasard) :
               <ul>
-                <li>quand c’est ton tour, tu annonces <strong class="bleu">« J’achète à X »</strong> et <strong class="rouge">« Je vends à Y »</strong> (ex. 78 – 84) ;</li>
-                <li>chaque autre joueur répond une fois : <strong>Deal !</strong> sur ton achat ou ta vente (= 1 contrat), ou <strong>Passe</strong> ;</li>
-                <li>une annonce peut recevoir <strong>3 deals au plus</strong> : par exemple, 3 joueurs peuvent prendre le même prix de 34 ; au 4e, c’est trop tard ;</li>
-                <li>quand tout le monde a répondu, la parole passe au joueur suivant.</li>
+                <li>quand c’est ton tour, tu annonces <strong class="bleu">« J’achète à X »</strong> et <strong class="rouge">« Je vends à Y »</strong> (ex. 78 – 84), et tu choisis combien de deals tu acceptes : <strong>1, 2 ou 3</strong> ;</li>
+                <li>chaque autre joueur répond une fois : <strong>Deal !</strong> sur ton achat ou ta vente (= 1 contrat), ou <strong>Passe</strong> ; quand le nombre de deals choisi est atteint, c’est trop tard pour les autres ;</li>
+                <li><strong>Minuteur :</strong> les autres ont 15 secondes pour répondre (réglable par l’animateur), toi le double pour annoncer. Qui n’a pas répondu à temps passe ;</li>
+                <li><strong>Personne n’a pris ton prix ?</strong> La parole te revient pour le changer : <strong>3 essais</strong> en tout. Tu peux aussi passer ton tour ;</li>
+                <li>ensuite, la parole passe au joueur suivant.</li>
               </ul>
             </li>
             <li><strong>« Stop ! »</strong> quand tout le monde a annoncé une fois : plus aucun deal.</li>
@@ -225,6 +225,8 @@
         <div id="zone-nom-chef">
           <label for="in-nom-chef">Ton pseudo (15 caractères max)</label>
           <input id="in-nom-chef" class="champ" maxlength="15" autocomplete="nickname">
+          <div class="label-avatar">Ton personnage</div>
+          <div class="choix-avatar" data-avatar-picker></div>
         </div>
         <p id="creer-aide" class="petit aide cache">Tu seras seulement l’animateur : un écran à projeter, sans carte. Idéal pour un grand groupe.</p>
         <button class="btn btn-bleu btn-xl" type="submit">Créer la salle</button>
@@ -245,6 +247,8 @@
         <input id="in-code" class="champ champ-code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" required>
         <label for="in-nom">Ton pseudo (15 caractères max)</label>
         <input id="in-nom" class="champ" maxlength="15" autocomplete="nickname" required>
+        <div class="label-avatar">Ton personnage</div>
+        <div class="choix-avatar" data-avatar-picker></div>
         <button class="btn btn-bleu btn-xl" type="submit">Entrer dans la salle</button>
         
       </form>
@@ -255,6 +259,7 @@
       <div class="panneau centre">
         <div class="petit">Salle</div>
         <div class="code-moyen code-salle"></div>
+        <div id="att-avatar" class="avatar avatar-grand"></div>
         <p>Bienvenue <strong id="att-moi"></strong> !</p>
         <p id="att-texte" class="doux">En attente du lancement par l’animateur…</p>
         <div id="att-points" class="attente-anim"><span></span><span></span><span></span></div>
@@ -271,6 +276,8 @@
         </div>
         <label for="sel-c-tours">Nombre de tours</label>
         <select id="sel-c-tours" class="champ"></select>
+        <label for="sel-c-delai">Temps pour répondre</label>
+        <select id="sel-c-delai" class="champ"></select>
         <button id="btn-c-demarrer" class="btn btn-bleu btn-xl" type="button">Lancer la partie</button>
         <p id="att-min" class="petit aide"></p>
       </div>
@@ -284,9 +291,12 @@
     <!-- ===================== JEU (JOUEUR, TÉLÉPHONE) ===================== -->
     <section id="v-joueur" class="vue cache">
       <header class="barre">
-        <div class="barre-gauche"><img src="logo.png" alt="" class="logo-mini" width="30" height="30"><span><span class="petit">Salle</span> <strong class="code-salle"></strong></span></div>
-        <div><span class="petit">Tour</span> <strong id="j-tour"></strong></div>
-        <div id="j-chrono" class="chrono" title="Ordre de parole">—</div>
+        <div class="barre-gauche">
+          <button class="btn-sortie" type="button" data-sortie aria-label="Quitter la partie"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Quitter</span></button>
+          <span><span class="petit">Salle</span> <strong class="code-salle"></strong></span>
+        </div>
+        <div class="tours-points" aria-label="Avancement de la partie"><span class="sr-only">Tour <strong id="j-tour"></strong></span><span id="j-tours-points" aria-hidden="true"></span></div>
+        <div id="j-chrono" class="chrono cache" title="Ordre de parole">—</div>
       </header>
       <div id="j-bandeau" class="bandeau"></div>
       <!-- Commandes de la partie, pour le créateur qui joue aussi -->
@@ -302,6 +312,28 @@
         </div>
       </div>
 
+      <!-- Avant le tour : « Prêts ? » -->
+      <div id="j-prets" class="ecran-prets cache">
+        <div class="ep-tour"><small>Tour</small><b><span id="j-prets-num">1</span><span class="ep-sur"> / <span id="j-prets-total">3</span></span></b></div>
+        <div id="j-prets-texte" class="ep-texte">Regardez vos cartes…</div>
+        <div id="j-prets-grille" class="ep-grille"></div>
+        <div class="ep-jauge"><i id="j-prets-jauge"></i></div>
+        <div id="j-prets-compte" class="ep-compte"></div>
+        <button id="btn-p-lancer" class="btn btn-xl ep-lancer cache" type="button">Lancer le tour</button>
+        <div id="j-prets-attente" class="ep-attente cache">Le meneur lance le tour<span class="points-attente"><i></i><i></i><i></i></span></div>
+      </div>
+
+      <!-- STOP : la Corbeille attend d'être révélée -->
+      <div id="j-stop" class="ecran-stop cache">
+        <div class="es-titre">STOP · plus de deals</div>
+        <div id="j-stop-scene" class="corbeille-scene ferme attend" aria-hidden="true"></div>
+        <div class="es-q">?</div>
+        <div class="es-question">Combien vaut la Corbeille ?</div>
+        <div id="j-stop-chips" class="es-chips"></div>
+        <button id="btn-s-reveler" class="btn btn-xl es-reveler cache" type="button">Révéler la Corbeille</button>
+        <div id="j-stop-attente" class="ep-attente cache">Le meneur va révéler<span class="points-attente"><i></i><i></i><i></i></span></div>
+      </div>
+
       <div class="grille-jeu">
         <div class="colonne">
           <!-- Révélation du tour -->
@@ -315,15 +347,28 @@
             <div id="j-cartes" class="cartes-grille"></div>
           </div>
 
+          <!-- Classement après le tour (animé) -->
+          <div id="j-classement" class="classement-tour cache">
+            <div class="ct-titre"><small id="j-classement-sur"></small><b>Classement</b></div>
+            <div id="j-classement-liste" class="ct-liste"></div>
+            <button class="btn btn-xl ct-continuer" type="button" data-ct-fermer>Continuer</button>
+          </div>
+
+          <!-- L'ordre de parole : les avatars, celui qui parle en grand -->
+          <div id="j-parleurs" class="parleurs cache" aria-label="Ordre de parole"></div>
+
           <!-- L'annonce en cours : le cœur du tour -->
           <div id="j-annonce-cours" class="panneau annonce-cours cache">
             <div class="annonce-tete">
+              <span id="j-avatar-annonce" class="avatar avatar-annonce"></span>
               <div>
                 <div class="petit-titre">Annonce en cours</div>
                 <div id="j-qui-annonce" class="qui-annonce">—</div>
+                <span id="j-essai" class="essai cache"></span>
               </div>
               <div id="j-num-parole" class="num-parole"></div>
             </div>
+            <div id="j-minuteur" class="minuteur cache" role="timer"><div class="minuteur-barre"><i></i></div><span class="minuteur-sec"></span></div>
             <p id="j-ordre" class="ordre-parole"></p>
             <p id="j-annonce-vide" class="annonce-vide cache"></p>
             <div id="j-annonce-prix" class="annonce-prix">
@@ -341,7 +386,8 @@
           </div>
 
           <div id="j-zone-offre" class="panneau">
-            <h2>Mon annonce</h2>
+            <h2>Mon annonce <span id="j-essai-offre" class="essai cache"></span></h2>
+            <div id="j-minuteur-offre" class="minuteur cache" role="timer"><div class="minuteur-barre"><i></i></div><span class="minuteur-sec"></span></div>
             <div class="ligne-annonce">
               <label for="in-achat" class="bleu">J’achète à</label>
               <input id="in-achat" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="Prix">
@@ -350,7 +396,16 @@
               <label for="in-vente" class="rouge">Je vends à</label>
               <input id="in-vente" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="Prix">
             </div>
+            <div class="ligne-annonce">
+              <span class="label-max">Deals max</span>
+              <div id="j-max" class="segments" role="radiogroup" aria-label="Nombre de deals maximum sur ton annonce">
+                <button type="button" role="radio" data-max="1">1</button>
+                <button type="button" role="radio" data-max="2">2</button>
+                <button type="button" role="radio" data-max="3">3</button>
+              </div>
+            </div>
             <button id="btn-deux" class="btn btn-noir btn-xl" type="button">Annoncer mes prix</button>
+            <button id="btn-renoncer" class="btn btn-contour btn-large cache" type="button">Je passe mon tour</button>
             <p id="j-offre-aide" class="petit aide"></p>
           </div>
 
@@ -376,7 +431,7 @@
         </div>
 
         <div class="colonne">
-          <div class="panneau">
+          <div id="j-feuille-panneau" class="panneau">
             <h2>Ma feuille de score</h2>
             <div id="j-gains-tours" class="gains-tours"></div>
             <div class="table-defile">
@@ -393,7 +448,10 @@
     <!-- ===================== ANIMATEUR (GRAND ÉCRAN) ===================== -->
     <section id="v-anim" class="vue cache">
       <header class="barre">
-        <div class="barre-gauche"><img src="logo.png" alt="" class="logo-mini" width="30" height="30"><span><span class="petit">Animateur · Salle</span> <strong class="code-salle"></strong></span></div>
+        <div class="barre-gauche">
+          <button class="btn-sortie" type="button" data-sortie aria-label="Quitter la partie"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Quitter</span></button>
+          <span><span class="petit">Animateur · Salle</span> <strong class="code-salle"></strong></span>
+        </div>
         <div><span class="petit">Joueurs</span> <strong id="a-nb-entete">0</strong></div>
         <div id="a-badge-demo" class="badge cache">MODE TEST</div>
       </header>
@@ -418,6 +476,8 @@
           <div class="reglages">
             <label for="sel-tours">Nombre de tours</label>
             <select id="sel-tours" class="champ"></select>
+            <label for="sel-delai">Temps pour répondre</label>
+            <select id="sel-delai" class="champ"></select>
           </div>
           <button id="btn-demarrer" class="btn btn-bleu btn-xl" type="button">Lancer la partie</button>
           <p id="a-min" class="petit aide"></p>
@@ -433,12 +493,19 @@
           <h3>Gains du tour</h3>
           <ul id="a-gains" class="gains-liste"></ul>
         </div>
+        <div id="a-classement" class="classement-tour grand cache">
+          <div class="ct-titre"><small id="a-classement-sur"></small><b>Classement</b></div>
+          <div id="a-classement-liste" class="ct-liste"></div>
+          <button class="btn btn-xl ct-continuer" type="button" data-ct-fermer>Continuer</button>
+        </div>
 
         <div class="grille-anim">
           <div class="panneau centre">
             <div id="a-tour" class="petit-titre"></div>
+            <div id="a-avatar" class="avatar avatar-geant cache"></div>
             <div class="petit">Au tour de</div>
             <div id="a-chrono" class="chrono-geant nom-parole">—</div>
+            <div id="a-minuteur" class="minuteur grand cache" role="timer"><div class="minuteur-barre"><i></i></div><span class="minuteur-sec"></span></div>
             <p id="a-ordre" class="ordre-parole"></p>
             <div id="a-phase" class="phase"></div>
             <div class="stats-anim">
@@ -576,6 +643,7 @@
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="avatars.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

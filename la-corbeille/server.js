@@ -32,7 +32,11 @@ const CONFIG = {
   MIN_JOUEURS: 4,
   MAX_JOUEURS: 15,
   LIMITE_POSITION: 3,
-  DEALS_PAR_ANNONCE: 3, // une annonce peut être prise par 3 joueurs au plus
+  DEALS_PAR_ANNONCE: 3, // une annonce peut être prise par 3 joueurs au plus (l'annonceur peut choisir moins)
+  ESSAIS_MAX: 3, // si personne ne prend, l'annonceur peut retenter avec un autre prix, 3 essais en tout
+  DELAIS: [10, 15, 20, 30], // secondes pour répondre (le double pour annoncer), au choix de l'animateur
+  DELAI_DEFAUT: 15,
+  NB_AVATARS: 12, // personnages au choix (dessinés dans public/avatars.js)
   PRIX_MIN: 1,
   PRIX_MAX: 200,
   TOURS_MIN: 1,
@@ -150,14 +154,19 @@ function creerSalle(demo) {
     demo: !!demo,
     creeLe: Date.now(),
     videDepuis: Date.now(),
-    reglages: { tours: CONFIG.TOURS_DEFAUT },
+    reglages: { tours: CONFIG.TOURS_DEFAUT, delai: CONFIG.DELAI_DEFAUT },
     phase: 'attente', // attente → distribution → trading → stop → revelation → (distribution …) → fin
     // Pendant « trading », chacun parle à son tour (pas de chrono) :
     ordre: [], // ids des joueurs, dans l'ordre de parole du tour
     parole: 0, // index dans ordre : qui a la parole
     etape: null, // 'annonce' (il donne ses prix) puis 'reponses' (les autres : Deal ou Passe)
     reponses: new Set(), // ids des joueurs qui ont déjà répondu à l'annonce en cours
-    dealsAnnonce: 0, // deals déjà reçus par l'annonce en cours (3 au plus)
+    dealsAnnonce: 0, // deals déjà reçus par l'annonce en cours
+    dealsMax: CONFIG.DEALS_PAR_ANNONCE, // maximum choisi par l'annonceur (1 à 3)
+    essai: 1, // essai de l'annonceur (1 à 3)
+    precedent: null, // prix de l'essai précédent { achat, vente, max }, pour les reproposer
+    finEtape: 0, // heure (ms, serveur) à laquelle l'étape en cours expire
+    minuteurEtape: null,
     tour: 0,
     joueurs: new Map(), // id -> joueur
     parJeton: new Map(), // jeton secret -> id
@@ -176,11 +185,14 @@ function creerSalle(demo) {
   return salle;
 }
 
-function creerJoueur(salle, nom, robot, chef) {
+const avatarValide = (a) => Number.isInteger(a) && a >= 0 && a < CONFIG.NB_AVATARS;
+
+function creerJoueur(salle, nom, robot, chef, avatar) {
   const j = {
     id: idAleatoire('j'),
     jeton: jeton(),
     nom,
+    avatar: avatarValide(avatar) ? avatar : hasard(CONFIG.NB_AVATARS), // personnage (photo de profil)
     robot: !!robot,
     chef: !!chef, // a créé la salle en jouant aussi : il a les commandes de l'animateur
     exclu: false,
@@ -219,6 +231,9 @@ function majPresence(salle) {
 function arreterMinuteurs(salle) {
   for (const m of salle.minuteurs) clearTimeout(m);
   salle.minuteurs = [];
+  if (salle.minuteurEtape) clearTimeout(salle.minuteurEtape);
+  salle.minuteurEtape = null;
+  salle.finEtape = 0;
   if (salle.minuteurRobots) clearInterval(salle.minuteurRobots);
   salle.minuteurRobots = null;
 }
@@ -246,6 +261,8 @@ function etatPour(salle, joueur) {
     phase: salle.phase,
     tour: salle.tour,
     nbTours: salle.reglages.tours,
+    delai: salle.reglages.delai,
+    delais: CONFIG.DELAIS,
     parole: infoParole(salle),
     nbJoueursTour: salle.tour > 0 ? salle.distribues.length : joueursActifs(salle).length,
     limite: CONFIG.LIMITE_POSITION,
@@ -257,9 +274,11 @@ function etatPour(salle, joueur) {
         nom: j.nom,
         robot: j.robot,
         chef: j.chef,
+        avatar: j.avatar,
         exclu: j.exclu,
         connecte: j.robot || j.sockets.size > 0,
         nbDeals: nbDeals.get(j.id) || 0,
+        pret: !!(salle.vus && salle.vus.has(j.id)), // a regardé sa carte (pas sa valeur !)
       };
       if (!joueur) pub.position = j.position; // l'animateur voit les positions
       return pub;
@@ -384,10 +403,10 @@ function diffuser(salle) {
   }
 }
 
-function annoncer(salle, type, texte) {
+function annoncer(salle, type, texte, extra) {
   const ids = [...salle.socketsAnimateur];
   for (const j of salle.joueurs.values()) ids.push(...j.sockets);
-  for (const sid of ids) io.to(sid).emit('annonce', { type, texte });
+  for (const sid of ids) io.to(sid).emit('annonce', Object.assign({ type, texte }, extra || {}));
 }
 
 function envoyerAuJoueur(joueur, evenement, donnees) {
@@ -409,12 +428,14 @@ function distribuer(salle) {
   salle.reponses = new Set();
   const paquet = nouveauPaquet();
   salle.distribues = [];
+  salle.vus = new Set(); // qui a déjà regardé sa carte (écran « Prêts ? »)
   for (const j of joueursActifs(salle)) {
     const c = paquet.pop(); // 1 carte par joueur, sans remise
     salle.cartes.set(j.id, c.v);
     salle.enseignes.set(j.id, c.e);
     salle.distribues.push(j.id);
     j.position = 0; // nouvelle Corbeille = positions remises à zéro
+    if (j.robot) salle.vus.add(j.id); // les robots sont prêts tout de suite
   }
 }
 
@@ -442,7 +463,14 @@ function infoParole(salle) {
     ordre: salle.ordre.map((id) => ({ id, nom: (salle.joueurs.get(id) || {}).nom || '?' })),
     repondus: [...salle.reponses],
     dealsRecus: salle.dealsAnnonce || 0,
-    dealsMax: CONFIG.DEALS_PAR_ANNONCE,
+    dealsMax: salle.dealsMax || CONFIG.DEALS_PAR_ANNONCE,
+    dealsMaxPossible: CONFIG.DEALS_PAR_ANNONCE,
+    essai: salle.essai || 1,
+    essaisMax: CONFIG.ESSAIS_MAX,
+    precedent: salle.precedent, // prix publics de l'essai précédent (aucune carte)
+    // Temps restant (ms) : chaque écran recalcule l'heure de fin avec sa propre horloge.
+    reste: salle.finEtape ? Math.max(0, salle.finEtape - Date.now()) : null,
+    duree: salle.finEtape ? (salle.etape === 'annonce' ? 2 : 1) * salle.reglages.delai * 1000 : null,
   };
 }
 
@@ -455,15 +483,51 @@ function repondants(salle) {
   });
 }
 
+/** Arme le minuteur de l'étape en cours : 2 × délai pour annoncer, 1 × délai pour répondre. */
+function armerMinuteur(salle) {
+  if (salle.minuteurEtape) clearTimeout(salle.minuteurEtape);
+  salle.minuteurEtape = null;
+  salle.finEtape = 0;
+  if (salle.phase !== 'trading') return;
+  const ms = (salle.etape === 'annonce' ? 2 : 1) * salle.reglages.delai * 1000;
+  salle.finEtape = Date.now() + ms;
+  salle.minuteurEtape = setTimeout(() => tempsEcoule(salle), ms);
+}
+
+/** Le temps est écoulé : l'annonceur muet perd la parole ; ceux qui n'ont pas répondu passent. */
+function tempsEcoule(salle) {
+  salle.minuteurEtape = null;
+  if (salle.phase !== 'trading') return;
+  if (salle.etape === 'annonce') passerLaParole(salle);
+  else finAnnonce(salle);
+  if (salles.has(salle.code)) diffuser(salle);
+}
+
+/** Donne la parole (ou la redonne pour un nouvel essai) à l'orateur courant. */
+function ouvrirAnnonce(salle, essai) {
+  salle.etape = 'annonce';
+  salle.essai = essai;
+  salle.offres.clear();
+  salle.reponses = new Set();
+  salle.dealsAnnonce = 0;
+  salle.dealsMax = CONFIG.DEALS_PAR_ANNONCE;
+  if (essai === 1) salle.precedent = null;
+  armerMinuteur(salle);
+  const o = orateur(salle);
+  if (o) {
+    envoyerAuJoueur(o, 'atoi', {
+      essai,
+      texte: essai === 1 ? 'C’est à toi d’annoncer tes prix !'
+        : `Personne n’a pris ton prix. Essai ${essai}/${CONFIG.ESSAIS_MAX} : change ton prix !`,
+    });
+  }
+}
+
 function lancerTrading(salle) {
   salle.phase = 'trading';
   salle.ordre = melanger(salle.distribues.filter((id) => !(salle.joueurs.get(id) || {}).exclu));
   salle.parole = 0;
-  salle.etape = 'annonce';
-  salle.reponses = new Set();
-  salle.offres.clear();
-  const o = orateur(salle);
-  if (o) envoyerAuJoueur(o, 'atoi', { texte: 'C’est à toi d’annoncer tes prix !' });
+  ouvrirAnnonce(salle, 1);
   if (salle.distribues.some((id) => (salle.joueurs.get(id) || {}).robot)) {
     salle.minuteurRobots = setInterval(() => tourDesRobots(salle), 700);
   }
@@ -482,16 +546,37 @@ function passerLaParole(salle) {
     finirTrading(salle);
     return;
   }
-  salle.etape = 'annonce';
-  const o = orateur(salle);
-  if (o) envoyerAuJoueur(o, 'atoi', { texte: 'C’est à toi d’annoncer tes prix !' });
+  ouvrirAnnonce(salle, 1);
 }
 
-/** Après chaque réponse : si tout le monde a répondu ou si plus rien n'est à prendre, on passe au suivant. */
+/**
+ * Fin d'une annonce (tout le monde a répondu, plus rien à prendre, ou temps écoulé).
+ * Personne n'a rien pris ? L'annonceur retente avec un autre prix (3 essais en tout).
+ * Sinon, la parole passe au joueur suivant.
+ */
+function finAnnonce(salle) {
+  const o = orateur(salle);
+  if (salle.dealsAnnonce === 0 && salle.essai < CONFIG.ESSAIS_MAX && o && !o.exclu) {
+    ouvrirAnnonce(salle, salle.essai + 1);
+  } else {
+    passerLaParole(salle);
+  }
+}
+
+/** Après chaque réponse : si tout le monde a répondu ou si plus rien n'est à prendre, l'annonce se termine. */
 function verifierFinAnnonce(salle) {
   if (salle.phase !== 'trading' || salle.etape !== 'reponses') return;
   const reste = repondants(salle).filter((id) => !salle.reponses.has(id));
-  if (reste.length === 0 || salle.offres.size === 0) passerLaParole(salle);
+  if (reste.length === 0 || salle.offres.size === 0) finAnnonce(salle);
+}
+
+/** L'annonceur renonce à annoncer (ou à retenter) : la parole passe au suivant. */
+function renoncer(salle, joueur) {
+  if (salle.phase !== 'trading' || salle.etape !== 'annonce') return erreur('Il n’y a rien à passer maintenant.');
+  const o = orateur(salle);
+  if (!o || o.id !== joueur.id) return erreur('Ce n’est pas ton tour.');
+  passerLaParole(salle);
+  return OK;
 }
 
 function finirTrading(salle) {
@@ -534,6 +619,7 @@ function calculerFinal(salle) {
     lignes.push({
       id: j.id,
       nom: j.nom,
+      avatar: j.avatar,
       robot: j.robot,
       exclu: j.exclu,
       gainsParTour,
@@ -572,7 +658,7 @@ function calculerFinal(salle) {
 }
 
 /** Annoncer ses prix : seulement le joueur qui a la parole, une fois. */
-function publierOffre(salle, joueur, achatBrut, venteBrut) {
+function publierOffre(salle, joueur, achatBrut, venteBrut, maxBrut) {
   if (salle.phase !== 'trading') return erreur('Le marché est fermé.');
   if (joueur.exclu || !participe(salle, joueur)) return erreur('Tu ne participes pas à ce tour.');
   const o = orateur(salle);
@@ -602,6 +688,13 @@ function publierOffre(salle, joueur, achatBrut, venteBrut) {
   if (achat !== null && vente !== null && achat >= vente) {
     return erreur("Ton prix d'achat doit être plus bas que ton prix de vente.");
   }
+  let max = CONFIG.DEALS_PAR_ANNONCE;
+  if (maxBrut !== undefined && maxBrut !== null && maxBrut !== '') {
+    max = Number(maxBrut);
+    if (!Number.isInteger(max) || max < 1 || max > CONFIG.DEALS_PAR_ANNONCE) {
+      return erreur(`Nombre de deals : de 1 à ${CONFIG.DEALS_PAR_ANNONCE}.`);
+    }
+  }
 
   salle.offres.clear();
   const ajouter = (cote, prix) => {
@@ -613,6 +706,9 @@ function publierOffre(salle, joueur, achatBrut, venteBrut) {
   salle.etape = 'reponses';
   salle.reponses = new Set();
   salle.dealsAnnonce = 0;
+  salle.dealsMax = max;
+  salle.precedent = { achat, vente, max };
+  armerMinuteur(salle);
   return OK;
 }
 
@@ -653,8 +749,9 @@ function executerDeal(salle, accepteur, offreId) {
   if (accepteur.exclu || !participe(salle, accepteur)) return erreur('Tu ne participes pas à ce tour.');
   if (salle.reponses.has(accepteur.id)) return erreur('Tu as déjà répondu à cette annonce.');
   const offre = salle.offres.get(offreId);
-  if (!offre || (salle.dealsAnnonce || 0) >= CONFIG.DEALS_PAR_ANNONCE) {
-    return erreur(`Trop tard : cette annonce a déjà reçu ${CONFIG.DEALS_PAR_ANNONCE} deals.`);
+  const maxAnnonce = salle.dealsMax || CONFIG.DEALS_PAR_ANNONCE;
+  if (!offre || (salle.dealsAnnonce || 0) >= maxAnnonce) {
+    return erreur(`Trop tard : cette annonce a déjà reçu ${maxAnnonce} deal${maxAnnonce > 1 ? 's' : ''}.`);
   }
   if (offre.joueurId === accepteur.id) return erreur('Tu ne peux pas accepter ta propre offre.');
   const auteur = salle.joueurs.get(offre.joueurId);
@@ -678,7 +775,8 @@ function executerDeal(salle, accepteur, offreId) {
   }
 
   salle.dealsAnnonce = (salle.dealsAnnonce || 0) + 1;
-  if (salle.dealsAnnonce >= CONFIG.DEALS_PAR_ANNONCE) salle.offres.clear(); // 3 deals : l'annonce est complète
+  const complete = salle.dealsAnnonce >= maxAnnonce;
+  if (complete) salle.offres.clear(); // maximum atteint : l'annonce est complète
   acheteur.position += 1;
   vendeur.position -= 1;
   for (const j of [acheteur, vendeur]) {
@@ -708,6 +806,11 @@ function executerDeal(salle, accepteur, offreId) {
     sens: 'vente', prix: deal.prix, avec: acheteur.nom,
     texte: `Deal ! Tu as vendu à ${deal.prix} à ${acheteur.nom}. Position : ${fmtSigne(vendeur.position)}`,
   });
+  if (complete) {
+    // Objectif rempli : pluie de billets chez tout le monde.
+    annoncer(salle, 'complete', `${auteur.nom} a rempli son annonce : ${maxAnnonce} deal${maxAnnonce > 1 ? 's' : ''} sur ${maxAnnonce} !`,
+      { auteurId: auteur.id, n: maxAnnonce });
+  }
   verifierFinAnnonce(salle);
   return { ok: true, deal: { id: deal.id, prix: deal.prix } };
 }
@@ -718,7 +821,11 @@ function executerDeal(salle, accepteur, offreId) {
 function ajouterRobot(salle) {
   const libres = NOMS_ROBOTS.filter((n) => !nomExiste(salle, n));
   if (libres.length === 0) return null;
-  return creerJoueur(salle, libres[Math.floor(Math.random() * libres.length)], true);
+  // Un personnage pas encore pris, si possible.
+  const pris = new Set([...salle.joueurs.values()].map((j) => j.avatar));
+  const persos = [...Array(CONFIG.NB_AVATARS).keys()].filter((a) => !pris.has(a));
+  const avatar = persos.length ? persos[hasard(persos.length)] : hasard(CONFIG.NB_AVATARS);
+  return creerJoueur(salle, libres[Math.floor(Math.random() * libres.length)], true, false, avatar);
 }
 
 /** Les robots suivent les mêmes règles : ils annoncent quand c'est leur tour, puis répondent « Deal » ou « Passe ». */
@@ -733,11 +840,22 @@ function tourDesRobots(salle) {
 
   if (salle.etape === 'annonce' && o && o.robot && !o.exclu) {
     if (Math.random() < 0.6) {
-      const est = estimer(o.id);
-      const ecart = 2 + Math.floor(Math.random() * 4);
-      const achat = o.position < L ? borne(est - ecart) : null;
-      const vente = o.position > -L ? borne(est + ecart) : null;
-      if (publierOffre(salle, o, achat, vente).ok) changement = true;
+      const p = salle.precedent;
+      let achat;
+      let vente;
+      if (salle.essai > 1 && p) {
+        // Nouvel essai : le robot rapproche ses prix pour trouver preneur.
+        achat = o.position < L ? borne((p.achat !== null ? p.achat : estimer(o.id) - 4) + 2) : null;
+        vente = o.position > -L ? borne((p.vente !== null ? p.vente : estimer(o.id) + 4) - 2) : null;
+        if (achat !== null && vente !== null && achat >= vente) vente = borne(achat + 1);
+      } else {
+        const est = estimer(o.id);
+        const ecart = 2 + Math.floor(Math.random() * 4);
+        achat = o.position < L ? borne(est - ecart) : null;
+        vente = o.position > -L ? borne(est + ecart) : null;
+      }
+      const max = 1 + Math.floor(Math.random() * CONFIG.DEALS_PAR_ANNONCE);
+      if (publierOffre(salle, o, achat, vente, max).ok) changement = true;
     }
   } else if (salle.etape === 'reponses') {
     for (const id of repondants(salle)) {
@@ -886,7 +1004,7 @@ function brancherSocket(socket) {
     return j && j.chef && !j.exclu ? salle : null;
   }
 
-  /** Ferme la salle avant le début : les joueurs sont renvoyés à l'accueil. */
+  /** Ferme la salle (avant ou pendant la partie) : les joueurs sont renvoyés à l'accueil. */
   function fermerSalle(salle) {
     for (const j of salle.joueurs.values()) {
       for (const sid of j.sockets) {
@@ -925,7 +1043,7 @@ function brancherSocket(socket) {
         supprimerSalle(salle);
         return erreur(longueur(nom) < 1 ? 'Choisis un pseudo (lettres et chiffres).' : `Pseudo trop long : ${CONFIG.NOM_MAX} caractères maximum.`);
       }
-      const joueur = creerJoueur(salle, nom, false, true);
+      const joueur = creerJoueur(salle, nom, false, true, Number(d.avatar));
       attacherJoueur(salle, joueur);
       diffuser(salle);
       return { ok: true, role: 'joueur', code: salle.code, jeton: joueur.jeton, id: joueur.id, nom: joueur.nom };
@@ -946,7 +1064,7 @@ function brancherSocket(socket) {
     if (longueur(nom) < 1) return erreur('Choisis un pseudo (lettres et chiffres).');
     if (longueur(nom) > CONFIG.NOM_MAX) return erreur(`Pseudo trop long : ${CONFIG.NOM_MAX} caractères maximum.`);
     if (nomExiste(salle, nom)) return erreur('Ce pseudo est déjà pris dans la salle, choisis-en un autre.');
-    const joueur = creerJoueur(salle, nom, false);
+    const joueur = creerJoueur(salle, nom, false, false, Number(d.avatar));
     attacherJoueur(salle, joueur);
     diffuser(salle);
     return { ok: true, code: salle.code, jeton: joueur.jeton, id: joueur.id, nom: joueur.nom };
@@ -974,8 +1092,9 @@ function brancherSocket(socket) {
 
   ecouter('quitter', () => {
     const salle = salleCourante();
-    // L'animateur ferme sa salle avant le début : on prévient les joueurs, puis on la supprime.
-    if (salle && salle.phase === 'attente' && commeAnimateur()) {
+    // L'animateur (ou le créateur qui joue) quitte avant la fin : la salle est fermée pour tout le monde,
+    // sinon la partie resterait bloquée sans personne pour la mener.
+    if (salle && salle.phase !== 'fin' && commeAnimateur()) {
       fermerSalle(salle);
       return OK;
     }
@@ -996,9 +1115,11 @@ function brancherSocket(socket) {
     const salle = commeAnimateur();
     if (!salle) return erreur('Action réservée à l’animateur.');
     if (salle.phase !== 'attente') return erreur('Les réglages se font avant le début de la partie.');
-    const tours = Number(d.tours);
+    const tours = d.tours === undefined ? salle.reglages.tours : Number(d.tours);
     if (!Number.isInteger(tours) || tours < CONFIG.TOURS_MIN || tours > CONFIG.TOURS_MAX) return erreur('Nombre de tours : de 1 à 5.');
-    salle.reglages = { tours };
+    const delai = d.delai === undefined ? salle.reglages.delai : Number(d.delai);
+    if (!CONFIG.DELAIS.includes(delai)) return erreur(`Temps de réponse : ${CONFIG.DELAIS.join(', ')} secondes.`);
+    salle.reglages = { tours, delai };
     diffuser(salle);
     return OK;
   });
@@ -1139,7 +1260,7 @@ function brancherSocket(socket) {
   ecouter('offre', (d) => {
     const ctx = commeJoueur();
     if (!ctx) return erreur('Tu n’es pas dans une salle.');
-    const r = publierOffre(ctx.salle, ctx.joueur, d.achat, d.vente);
+    const r = publierOffre(ctx.salle, ctx.joueur, d.achat, d.vente, d.max);
     if (r.ok) diffuser(ctx.salle);
     return r;
   });
@@ -1148,6 +1269,25 @@ function brancherSocket(socket) {
     const ctx = commeJoueur();
     if (!ctx) return erreur('Tu n’es pas dans une salle.');
     const r = annulerOffre(ctx.salle, ctx.joueur, typeof d.offreId === 'string' ? d.offreId : '');
+    if (r.ok) diffuser(ctx.salle);
+    return r;
+  });
+
+  // Le joueur a regardé sa carte : il est « prêt » (seul le fait est partagé, jamais la carte).
+  ecouter('vu', () => {
+    const ctx = commeJoueur();
+    if (!ctx) return erreur('Tu n’es pas dans une salle.');
+    const { salle, joueur } = ctx;
+    if (!salle.cartes.has(joueur.id) || !salle.vus || salle.vus.has(joueur.id)) return OK;
+    salle.vus.add(joueur.id);
+    diffuser(salle);
+    return OK;
+  });
+
+  ecouter('renoncer', () => {
+    const ctx = commeJoueur();
+    if (!ctx) return erreur('Tu n’es pas dans une salle.');
+    const r = renoncer(ctx.salle, ctx.joueur);
     if (r.ok) diffuser(ctx.salle);
     return r;
   });

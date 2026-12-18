@@ -49,9 +49,39 @@
   const mouvementReduit = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /*
-   * Intro au lancement : le logo, trois cartes distribuées, « Le jeu de La Corbeille »
-   * lettre par lettre, et une courbe de prix qui monte. Une fois par visite ; un toucher la passe.
+   * Intro au lancement : trois bougies de bourse poussent puis se retournent en cartes,
+   * puis le logo et « Le jeu de La Corbeille » lettre par lettre. Un toucher la passe.
    */
+  /** Graphique en bougies (fond de l'intro) : toujours le même, une baisse puis une forte remontée. */
+  function dessinerFondBougies(svg) {
+    if (!svg) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    let graine = 3;
+    const hasard = () => { graine = (graine * 16807) % 2147483647; return (graine - 1) / 2147483646; };
+    const n = 30, bougies = [];
+    let p = 78;
+    for (let k = 0; k < n; k++) {
+      const f = k / n;
+      const derive = f < .35 ? -0.6 : f < .45 ? -3.2 : f < .8 ? 1.4 : 2.4;
+      const o = p, c = o + derive + (hasard() - 0.5) * 5;
+      bougies.push({ o, c, h: Math.max(o, c) + hasard() * 2.6, l: Math.min(o, c) - hasard() * 2.6 });
+      p = c;
+    }
+    const min = Math.min(...bougies.map((b) => b.l)), max = Math.max(...bougies.map((b) => b.h));
+    const y = (v) => 700 - (v - min) / (max - min) * 610;
+    const pas = 330 / n;
+    bougies.forEach((b, k) => {
+      const x = 14 + k * pas + pas / 2;
+      const coul = b.c >= b.o ? '#2fb35a' : '#e0313b';
+      const meche = document.createElementNS(NS, 'line');
+      [['x1', x], ['x2', x], ['y1', y(b.h)], ['y2', y(b.l)], ['stroke', coul], ['stroke-width', 1.6]].forEach(([a, v]) => meche.setAttribute(a, v));
+      const corps = document.createElementNS(NS, 'rect');
+      const haut = y(Math.max(b.o, b.c));
+      [['x', x - pas * 0.31], ['y', haut], ['width', pas * 0.62], ['height', Math.max(1.5, y(Math.min(b.o, b.c)) - haut)], ['fill', coul]].forEach(([a, v]) => corps.setAttribute(a, v));
+      svg.append(meche, corps);
+    });
+  }
+
   (function intro() {
     const i = $('intro');
     if (!i) return;
@@ -70,9 +100,10 @@
     vider(nom);
     [...texte].forEach((c, k) => {
       const lettre = el('span', 'lettre', c === ' ' ? ' ' : c);
-      lettre.style.animationDelay = (1050 + k * 45) + 'ms';
+      lettre.style.animationDelay = (2750 + k * 45) + 'ms';
       nom.appendChild(lettre);
     });
+    dessinerFondBougies($('intro-fond'));
     let partie = false;
     const partir = () => {
       if (partie) return;
@@ -120,6 +151,34 @@
     setTimeout(() => zone.remove(), 4000);
   }
 
+  /** Pluie de billets et de pièces : l'annonce a reçu tous ses deals. */
+  function pluieArgent(n, titre, sous) {
+    document.querySelectorAll('.argent').forEach((z) => z.remove());
+    const zone = el('div', 'argent');
+    const bandeau = el('div', 'argent-titre');
+    bandeau.appendChild(el('strong', null, titre));
+    bandeau.appendChild(el('span', null, sous));
+    zone.appendChild(bandeau);
+    if (!mouvementReduit()) {
+      for (let i = 0; i < n; i++) {
+        const piece = i % 4 === 3;
+        const chute = el('i', piece ? 'piece' : 'billet');
+        const papier = el('span', 'papier');
+        if (!piece) papier.appendChild(el('b', null, '100'));
+        chute.appendChild(papier);
+        chute.style.left = (Math.random() * 96).toFixed(1) + '%';
+        chute.style.setProperty('--dx', Math.round((Math.random() * 2 - 1) * 90) + 'px');
+        chute.style.setProperty('--r', Math.round((Math.random() * 2 - 1) * 200) + 'deg');
+        chute.style.animationDelay = (Math.random() * 1.1).toFixed(2) + 's';
+        chute.style.animationDuration = (1.9 + Math.random() * 1.3).toFixed(2) + 's';
+        papier.style.animationDelay = (-Math.random()).toFixed(2) + 's';
+        zone.appendChild(chute);
+      }
+    }
+    document.body.appendChild(zone);
+    setTimeout(() => zone.remove(), 4300);
+  }
+
   /** Compte de 0 jusqu'à « cible » (ease-out), puis appelle fin(). */
   function compter(elNombre, cible, duree, format, fin) {
     const debut = performance.now();
@@ -143,11 +202,13 @@
   /** Temps restant avant la fin de la grande annonce (STOP, Tour…) : les animations suivantes attendent. */
   const resteAnnonce = () => Math.max(0, finAnnonce - Date.now());
   function effacerEffets() {
+    document.querySelectorAll('.cb-volant').forEach((x) => x.remove());
     clearTimeout(minuteurAnnonce);
     finAnnonce = 0;
+    delete document.documentElement.dataset.annonce;
     $('annonce').classList.remove('visible');
     $('tampon').classList.add('cache');
-    document.querySelectorAll('.confettis').forEach((z) => z.remove());
+    document.querySelectorAll('.confettis, .argent').forEach((z) => z.remove());
   }
   /** Grande annonce plein écran : un petit sur-titre, un énorme titre, une ligne dessous. */
   function annonceRiche(sur, titre, sous, type, duree) {
@@ -162,7 +223,13 @@
     void a.offsetWidth;
     a.classList.add('visible');
     clearTimeout(minuteurAnnonce);
-    minuteurAnnonce = setTimeout(() => a.classList.remove('visible'), duree || 2200);
+    // Tant que l'annonce est là, l'écran derrière reste caché (le CSS lit html[data-annonce]) :
+    // rien ne se mélange, puis l'écran suivant apparaît quand l'annonce s'en va.
+    if (type) document.documentElement.dataset.annonce = type;
+    minuteurAnnonce = setTimeout(() => {
+      a.classList.remove('visible');
+      delete document.documentElement.dataset.annonce;
+    }, duree || 2200);
     finAnnonce = Date.now() + (duree || 2200) + 250;
     if (type === 'stop' && !mouvementReduit()) {
       const app = $('app');
@@ -218,6 +285,7 @@
   const animations = new Set(); // révélations déjà animées
   let dealsVus = null; // pour faire clignoter les nouveaux deals au tableau
   let derniereCarte = null;
+  let cleVu = null; // carte déjà signalée « vue » au serveur
   let carteRetournee = false; // le joueur a-t-il retourné sa carte ?
   let carteDejaVue = false; // l'a-t-il déjà découverte ce tour-ci ? (sinon elle s'affiche en grand)
   let minuteurEffet = null;
@@ -336,20 +404,61 @@
 
   socket.on('etat', (e) => {
     etat = e;
+    const p = e.parole;
+    finEtape = p && p.reste !== null && p.reste !== undefined ? Date.now() + p.reste : 0;
+    dureeEtape = p && p.duree ? p.duree : 0;
     rendre();
+    majMinuteurs();
   });
 
+  // ---------- Minuteur (temps pour annoncer / répondre) ----------
+  let finEtape = 0;
+  let dureeEtape = 0;
+  function majMinuteurs() {
+    const reste = finEtape ? Math.max(0, finEtape - Date.now()) : 0;
+    const sec = Math.ceil(reste / 1000);
+    for (const id of ['j-minuteur', 'j-minuteur-offre', 'a-minuteur']) {
+      const m = $(id);
+      if (!m) continue;
+      m.classList.toggle('cache', !finEtape);
+      if (!finEtape) continue;
+      m.querySelector('i').style.transform = `scaleX(${dureeEtape ? Math.min(1, reste / dureeEtape) : 0})`;
+      m.querySelector('.minuteur-sec').textContent = sec + ' s';
+      m.classList.toggle('urgent', sec <= 5);
+    }
+  }
+  setInterval(majMinuteurs, 250);
+
   socket.on('annonce', (a) => {
+    if (a.type === 'complete') {
+      const pourMoi = !!(etat && etat.moi && etat.moi.id === a.auteurId);
+      vibrer(pourMoi ? [60, 40, 60, 40, 140] : 40);
+      return pluieArgent(pourMoi ? 56 : 36, pourMoi ? 'OBJECTIF REMPLI !' : 'ANNONCE COMPLÈTE !', a.texte);
+    }
     if (a.type === 'stop') {
-      vibrer([120, 60, 120]);
-      return annonceRiche('Fin du tour', 'STOP\u202F!', 'Plus aucun deal possible', 'stop', 2300);
+      document.documentElement.dataset.annonce = 'stop'; // l'écran « STOP » attend la fin de l'annonce
+      const stop = () => {
+        document.querySelectorAll('.argent').forEach((z) => z.remove()); // le STOP passe devant
+        vibrer([120, 60, 120]);
+        annonceRiche('Fin du tour', 'STOP\u202F!', 'Plus aucun deal possible', 'stop', 2300);
+      };
+      // La derni\u00E8re annonce vient d'\u00EAtre compl\u00E9t\u00E9e : on laisse tomber les billets 1,5 s avant le STOP.
+      if (document.querySelector('.argent')) {
+        const attente = 1500;
+        finAnnonce = Date.now() + attente + 2300; // la r\u00E9v\u00E9lation attend aussi
+        clearTimeout(minuteurAnnonce);
+        minuteurAnnonce = setTimeout(stop, attente); // annul\u00E9 par effacerEffets() si le d\u00E9brief arrive
+        return;
+      }
+      return stop();
     }
     if (a.type === 'alerte') vibrer(250);
     annonce(a.texte, a.type);
   });
 
-  socket.on('atoi', () => {
+  socket.on('atoi', (d) => {
     vibrer([200, 80, 200]); // le bandeau et le cadre vert disent déjà « c'est à toi »
+    if (d && d.essai > 1) tampon('ESSAI ' + d.essai + '/3', 'Personne n’a pris : change ton prix', 'passe');
   });
 
   socket.on('mondeal', (d) => {
@@ -417,6 +526,84 @@
   // Actions
   // ================================================================
   const CLE_PSEUDO = 'corbeille-pseudo-v1';
+
+  // --- Personnages (photo de profil), dessinés dans avatars.js ---
+  const CLE_AVATAR = 'corbeille-avatar-v1';
+  const NB_AVATARS = window.AVATARS.length;
+  let monAvatar = Math.floor(Math.random() * NB_AVATARS);
+  try {
+    const v = localStorage.getItem(CLE_AVATAR);
+    if (v !== null && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < NB_AVATARS) monAvatar = Number(v);
+  } catch (e) { /* navigation privée */ }
+  /** Met (ou garde) le dessin du personnage n dans l'élément cible. */
+  function poserAvatar(cible, n) {
+    const cle = String(n);
+    if (cible.dataset.av === cle) return;
+    cible.dataset.av = cle;
+    cible.innerHTML = window.avatarSVG(n); // dessin fixe de avatars.js, aucune donnée de joueur
+  }
+  function avatarEl(n, classe) {
+    const s = el('span', 'avatar' + (classe ? ' ' + classe : ''));
+    poserAvatar(s, n);
+    return s;
+  }
+  const avatarDe = (id) => {
+    const j = etat && etat.joueurs.find((x) => x.id === id);
+    return j && Number.isInteger(j.avatar) ? j.avatar : 0;
+  };
+  function construireChoixAvatar(box) {
+    vider(box);
+    const tete = el('div', 'ca-tete');
+    const apercu = el('div', 'ca-apercu');
+    const infos = el('div', 'ca-infos');
+    infos.appendChild(el('div', 'ca-nom'));
+    infos.appendChild(el('div', 'ca-devise'));
+    const hasard = el('button', 'btn btn-contour btn-petit ca-hasard', 'Au hasard');
+    hasard.type = 'button';
+    hasard.addEventListener('click', () => {
+      let n = monAvatar;
+      while (n === monAvatar) n = Math.floor(Math.random() * NB_AVATARS);
+      choisirAvatar(n);
+    });
+    infos.appendChild(hasard);
+    tete.appendChild(apercu);
+    tete.appendChild(infos);
+    box.appendChild(tete);
+    const grille = el('div', 'ca-grille');
+    grille.setAttribute('role', 'radiogroup');
+    grille.setAttribute('aria-label', 'Choisis ton personnage');
+    window.AVATARS.forEach((a, i) => {
+      const b = el('button', 'ca-choix');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', a.nom);
+      b.innerHTML = window.avatarSVG(i);
+      b.addEventListener('click', () => choisirAvatar(i));
+      grille.appendChild(b);
+    });
+    box.appendChild(grille);
+  }
+  function majChoixAvatar(anime) {
+    document.querySelectorAll('[data-avatar-picker]').forEach((box) => {
+      const apercu = box.querySelector('.ca-apercu');
+      poserAvatar(apercu, monAvatar);
+      if (anime && !mouvementReduit()) { apercu.classList.remove('pop'); void apercu.offsetWidth; apercu.classList.add('pop'); }
+      box.querySelector('.ca-nom').textContent = window.AVATARS[monAvatar].nom;
+      box.querySelector('.ca-devise').textContent = window.AVATARS[monAvatar].devise || '';
+      box.querySelectorAll('.ca-choix').forEach((b, i) => {
+        b.classList.toggle('actif', i === monAvatar);
+        b.setAttribute('aria-checked', i === monAvatar ? 'true' : 'false');
+      });
+    });
+  }
+  function choisirAvatar(n) {
+    monAvatar = n;
+    try { localStorage.setItem(CLE_AVATAR, String(n)); } catch (e) { /* navigation privée */ }
+    majChoixAvatar(true);
+    vibrer(15);
+  }
+  document.querySelectorAll('[data-avatar-picker]').forEach(construireChoixAvatar);
+  majChoixAvatar(false);
   function majFormCreer() {
     const joue = $('in-joue').checked;
     $('zone-nom-chef').classList.toggle('cache', !joue);
@@ -435,7 +622,7 @@
     const joue = $('in-joue').checked;
     const nom = $('in-nom-chef').value.trim();
     if (joue && !nom) return toast('Choisis un pseudo.', 'erreur');
-    socket.emit('creer', { demo: modeTest(), tours: parametres.tours, joue, nom }, (rep) => {
+    socket.emit('creer', { demo: modeTest(), tours: parametres.tours, joue, nom, avatar: monAvatar }, (rep) => {
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
       if (rep.role === 'joueur') {
         try { localStorage.setItem(CLE_PSEUDO, nom); } catch (err) { /* navigation privée */ }
@@ -514,7 +701,7 @@
     const nom = $('in-nom').value.trim();
     if (code.length !== 5) return toast('Le code fait 5 caractères.', 'erreur');
     if (!nom) return toast('Choisis un pseudo.', 'erreur');
-    socket.emit('rejoindre', { code, nom }, (rep) => {
+    socket.emit('rejoindre', { code, nom, avatar: monAvatar }, (rep) => {
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
       session.joueur = { code: rep.code, jeton: rep.jeton };
       session.dernier = 'joueur';
@@ -531,6 +718,17 @@
     allerAccueil();
   }
   $('btn-quitter').addEventListener('click', quitter);
+  // Bouton « Quitter » en haut à gauche de l'écran de jeu (joueur et animateur).
+  function sortieEnJeu() {
+    if (!etat) return quitter();
+    const mene = etat.role === 'animateur' || !!(etat.moi && etat.moi.chef);
+    let question = '';
+    if (mene && etat.phase !== 'fin') question = 'Quitter et arrêter la partie pour tout le monde ?';
+    else if (etat.phase !== 'fin') question = 'Quitter la partie ? Tu ne pourras plus annoncer ni faire de deals.';
+    if (question && !confirm(question)) return;
+    quitter();
+  }
+  document.querySelectorAll('[data-sortie]').forEach((b) => b.addEventListener('click', sortieEnJeu));
   $('j-carte-bouton').addEventListener('click', () => {
     if (!etat || !etat.moi || etat.moi.carte === null || etat.phase === 'revelation') return;
     carteRetournee = !carteRetournee;
@@ -603,7 +801,7 @@
     if (a !== null && !valide(a)) return toast("Prix d'achat : un nombre entier de 1 à 200.", 'erreur');
     if (v !== null && !valide(v)) return toast('Prix de vente : un nombre entier de 1 à 200.', 'erreur');
     if (a !== null && v !== null && Number(a) >= Number(v)) return toast("Ton prix d'achat doit être plus bas que ton prix de vente.", 'erreur');
-    socket.emit('offre', { achat: a, vente: v }, (rep) => {
+    socket.emit('offre', { achat: a, vente: v, max: maxChoisi }, (rep) => {
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
       $('in-achat').value = '';
       $('in-vente').value = '';
@@ -611,6 +809,29 @@
     });
   }
   $('btn-deux').addEventListener('click', annoncerPrix);
+  // Nombre de deals que l'annonceur accepte (1, 2 ou 3)
+  let maxChoisi = 3;
+  let derniereSaisie = '';
+  function majMax() {
+    document.querySelectorAll('#j-max button').forEach((b) => {
+      const actif = Number(b.dataset.max) === maxChoisi;
+      b.classList.toggle('actif', actif);
+      b.setAttribute('aria-checked', actif ? 'true' : 'false');
+    });
+  }
+  document.querySelectorAll('#j-max button').forEach((b) => b.addEventListener('click', () => {
+    maxChoisi = Number(b.dataset.max);
+    majMax();
+  }));
+  majMax();
+  $('btn-renoncer').addEventListener('click', () => {
+    $('btn-renoncer').disabled = true;
+    socket.emit('renoncer', {}, (rep) => {
+      $('btn-renoncer').disabled = false;
+      if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
+      tampon('PASSE', 'Tu passes ton tour', 'passe');
+    });
+  });
   $('btn-passer').addEventListener('click', () => {
     $('btn-passer').disabled = true;
     socket.emit('passer', {}, (rep) => {
@@ -677,6 +898,14 @@
     actionAnimateur('terminer', {}, dernier ? null : 'Terminer la partie maintenant (avant le dernier tour) ?');
   });
   $('sel-c-tours').addEventListener('change', () => actionAnimateur('reglages', { tours: Number($('sel-c-tours').value) }));
+  for (const s of [10, 15, 20, 30]) {
+    const o = el('option', null, s + ' secondes' + (s === 15 ? ' (conseillé)' : ''));
+    o.value = String(s);
+    $('sel-delai').appendChild(o);
+    $('sel-c-delai').appendChild(o.cloneNode(true));
+  }
+  $('sel-delai').addEventListener('change', () => actionAnimateur('reglages', { delai: Number($('sel-delai').value) }));
+  $('sel-c-delai').addEventListener('change', () => actionAnimateur('reglages', { delai: Number($('sel-c-delai').value) }));
   $('btn-robot4').addEventListener('click', () => actionAnimateur('robots', { n: 4 }));
 
   for (let t = 1; t <= 5; t++) {
@@ -723,7 +952,7 @@
     if (!joueurs.length) { ul.appendChild(el('li', 'doux', 'Personne pour l’instant…')); return; }
     for (const j of joueurs) {
       const li = el('li');
-      li.appendChild(el('span', 'point' + (j.connecte ? ' en-ligne' : '')));
+      li.appendChild(avatarEl(j.avatar, 'avatar-liste' + (j.connecte ? ' en-ligne' : '')));
       li.appendChild(el('span', 'nom', j.nom));
       if (j.robot) li.appendChild(el('span', 'etiquette', 'robot'));
       if (options.moiId === j.id) li.appendChild(el('span', 'etiquette toi', 'toi'));
@@ -823,7 +1052,142 @@
   const pasRevelation = (n) => Math.round(Math.min(420, Math.max(170, 3400 / Math.max(1, n))));
   const SUSPENSE = 1500; // « ? » qui tremble avant que la somme tombe
   let decalRevelation = 0;
-  const dureeRevelation = (n) => 700 + Math.max(0, n - 1) * pasRevelation(n) + 600 + SUSPENSE + 500;
+  const DEPART_VOL = 420; // la carte se retourne sur la table, puis s'envole vers la corbeille
+  const FIN_CARTES = 1400; // après la dernière carte retournée : son vol + l'atterrissage
+  const dureeRevelation = (n) => 700 + Math.max(0, n - 1) * pasRevelation(n) + FIN_CARTES + SUSPENSE + 500;
+
+  /*
+   * La Corbeille : un panier en osier avec couvercle. Les cartes tombent dedans une à une,
+   * le couvercle se ferme, la corbeille se secoue… puis s'ouvre et la valeur totale sort.
+   */
+  // La corbeille en osier tressé (dessin fixe, couleurs pleines : pas de dégradé à identifiant).
+  const DESSIN_CORBEILLE = (() => {
+    const BRUN = '#6b4214';
+    // Le tressage : des rangées de brins arrondis, décalées d'une rangée à l'autre.
+    let tresse = '';
+    for (let r = 0; r < 4; r++) {
+      const y = 19 + r * 21;
+      const retrait = (y - 10) * 0.2 + 5;
+      const g = 10 + retrait;
+      const d = 190 - retrait;
+      let x = g + (r % 2 ? -13 : 0);
+      while (x < d) {
+        const x0 = Math.max(x, g);
+        const x1 = Math.min(x + 24, d);
+        if (x1 - x0 > 6) {
+          tresse += `<rect x="${x0.toFixed(1)}" y="${y}" width="${(x1 - x0).toFixed(1)}" height="17" rx="6" fill="#d9a050"/>` +
+            `<rect x="${(x0 + 3).toFixed(1)}" y="${y + 2}" width="${Math.max(2, x1 - x0 - 6).toFixed(1)}" height="4" rx="2" fill="#efc47c"/>`;
+        }
+        x += 27;
+      }
+    }
+    let natte = '';
+    for (let x = 8; x < 192; x += 9) natte += `<path d="M${x} 4.5 l6 9" stroke="#b8792f" stroke-width="3" stroke-linecap="round"/>`;
+    let natteCouvercle = '';
+    for (let x = 12; x < 188; x += 9) natteCouvercle += `<path d="M${x} 33 l5 7" stroke="#b8792f" stroke-width="2.6" stroke-linecap="round"/>`;
+    return '<div class="cb-rayons"></div><div class="cb-vols"></div><div class="cb-eclats"></div><div class="cb-panier">' +
+      '<svg class="cb-corps" viewBox="0 0 200 110">' +
+      `<path d="M10 9 H190 L172 99 Q170 106 163 106 H37 Q30 106 28 99 Z" fill="#9a6224" stroke="${BRUN}" stroke-width="4" stroke-linejoin="round"/>` +
+      tresse +
+      `<path d="M30 104 H170" stroke="${BRUN}" stroke-width="3" opacity=".5"/>` +
+      `<rect x="2" y="2" width="196" height="14" rx="7" fill="#8a5418" stroke="${BRUN}" stroke-width="3"/>` + natte +
+      '<rect x="57" y="45" width="86" height="25" rx="5" fill="#fbf2dd" stroke="#c99a3c" stroke-width="3"/>' +
+      '<rect x="61" y="49" width="78" height="17" rx="3" fill="none" stroke="#e5c77f" stroke-width="1.2"/>' +
+      `<text x="100" y="62" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="900" letter-spacing="1.8" fill="${BRUN}">CORBEILLE</text></svg>` +
+      '<svg class="cb-couvercle" viewBox="0 0 200 44">' +
+      `<path d="M8 38 Q100 -2 192 38 Z" fill="#b0712a" stroke="${BRUN}" stroke-width="4" stroke-linejoin="round"/>` +
+      '<path d="M34 30 Q100 10 166 30" fill="none" stroke="#d9a050" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M60 22 Q100 12 140 22" fill="none" stroke="#efc47c" stroke-width="3" stroke-linecap="round"/>' +
+      `<rect x="5" y="32" width="190" height="9" rx="4.5" fill="#8a5418" stroke="${BRUN}" stroke-width="2.5"/>` + natteCouvercle +
+      `<ellipse cx="100" cy="9" rx="15" ry="6" fill="${BRUN}"/><ellipse cx="96" cy="7" rx="6" ry="2" fill="#a26a2b"/></svg>` +
+      '</div>';
+  })();
+  function sceneCorbeille(elSomme) {
+    let s = elSomme.previousElementSibling;
+    if (!s || !s.classList.contains('corbeille-scene')) {
+      s = el('div', 'corbeille-scene');
+      s.setAttribute('aria-hidden', 'true');
+      s.innerHTML = DESSIN_CORBEILLE; // dessin fixe, aucune donnée de joueur
+      elSomme.parentNode.insertBefore(s, elSomme);
+    }
+    return s;
+  }
+  /** Une petite carte (valeur + couleur), en vol ou posée dans la corbeille. */
+  function petiteCarte(c, classe) {
+    const rouge = c.enseigne === 'coeur' || c.enseigne === 'carreau';
+    const v = el('div', classe + (rouge ? ' rouge' : ''));
+    v.appendChild(el('b', null, c.carte === 1 ? 'A' : String(c.carte)));
+    v.appendChild(el('span', null, SYMBOLES[c.enseigne] || ''));
+    return v;
+  }
+  /** La carte atterrit dans la corbeille (tombe d'en haut si elle n'a pas volé depuis la table). */
+  function jeterCarte(scene, c, i, aVole) {
+    const v = petiteCarte(c, 'cb-vol' + (aVole ? ' pose' : ''));
+    v.style.setProperty('--x', (((i % 5) - 2) * 15 + Math.round(Math.random() * 10 - 5)) + 'px');
+    v.style.setProperty('--r', Math.round(Math.random() * 36 - 18) + 'deg');
+    scene.querySelector('.cb-vols').appendChild(v);
+    const panier = scene.querySelector('.cb-panier');
+    panier.classList.remove('recoit');
+    void panier.offsetWidth;
+    panier.classList.add('recoit');
+  }
+  /**
+   * La carte retournée sur la table s'envole en arc jusqu'à la corbeille.
+   * Si la carte n'est pas à l'écran (ou pas d'animation), elle tombe simplement d'en haut.
+   */
+  const VOL_MS = 680;
+  function volerVersCorbeille(depuis, scene, c, i) {
+    const a = depuis.getBoundingClientRect();
+    const s = scene.getBoundingClientRect();
+    const visible = a.width > 0 && a.bottom > 0 && a.top < window.innerHeight && typeof document.body.animate === 'function';
+    if (!visible) { jeterCarte(scene, c, i, false); return; }
+    const v = petiteCarte(c, 'cb-volant');
+    // Coordonnées de la page (et non de l'écran) : si on défile pendant le vol, la carte suit.
+    v.style.left = (a.left + window.scrollX) + 'px';
+    v.style.top = (a.top + window.scrollY) + 'px';
+    v.style.width = a.width + 'px';
+    v.style.height = a.height + 'px';
+    v.style.fontSize = Math.round(a.width * 0.42) + 'px';
+    document.body.appendChild(v);
+    const k = s.width / 190; // la scène est agrandie sur l'écran de l'animateur
+    const ech = (34 * k) / a.width;
+    const dx = s.left + s.width / 2 - 17 * k - a.left;
+    const dy = s.top + 52 * k - a.top;
+    const haut = Math.min(dy, 0) - 70;
+    const r = Math.round(Math.random() * 40 - 20);
+    const anim = v.animate([
+      { transform: 'translate(0, 0) rotate(0) scale(1)' },
+      { transform: `translate(${dx * 0.55}px, ${haut}px) rotate(${r * 2}deg) scale(${(1 + ech) / 2})`, offset: 0.55 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(${r}deg) scale(${ech})` },
+    ], { duration: VOL_MS, easing: 'cubic-bezier(.45, 0, .55, 1)', fill: 'forwards' });
+    // Fin du vol : à la fin de l'animation, ou par minuteur si le navigateur la met en pause (onglet en fond).
+    let pose = false;
+    const atterrir = () => {
+      if (pose) return;
+      pose = true;
+      v.remove();
+      if (scene.isConnected) jeterCarte(scene, c, i, true);
+    };
+    anim.onfinish = atterrir;
+    anim.oncancel = () => v.remove();
+    setTimeout(atterrir, VOL_MS + 120);
+  }
+  /** L'ouverture : rayons de lumière et étincelles qui jaillissent de la corbeille. */
+  function eclatCorbeille(scene) {
+    const box = scene.querySelector('.cb-eclats');
+    vider(box);
+    const couleurs = ['#f4bf26', '#1c6fae', '#c0392b', '#1f8a3c', '#ffffff'];
+    for (let k = 0; k < 16; k++) {
+      const e = el('i');
+      const ang = (-160 + (140 * k) / 15 + (Math.random() * 10 - 5)) * Math.PI / 180;
+      const dist = 70 + Math.random() * 60;
+      e.style.setProperty('--dx', Math.round(Math.cos(ang) * dist) + 'px');
+      e.style.setProperty('--dy', Math.round(Math.sin(ang) * dist) + 'px');
+      e.style.background = couleurs[k % couleurs.length];
+      e.style.animationDelay = Math.round(Math.random() * 90) + 'ms';
+      box.appendChild(e);
+    }
+  }
 
   function rendreRevelation(h, elSomme, elCartes, moiId) {
     const cle = etat.code + '-' + h.tour;
@@ -845,11 +1209,19 @@
         elCartes.appendChild(d);
       });
     }
+    const scene = sceneCorbeille(elSomme);
     if (dejaAnime) {
-      if (!elSomme.dataset.anime) elSomme.textContent = h.somme;
+      if (!elSomme.dataset.anime) {
+        elSomme.textContent = h.somme;
+        scene.className = 'corbeille-scene ferme ouvre';
+      }
       return;
     }
     animations.add(cleSomme);
+    scene.className = 'corbeille-scene';
+    vider(scene.querySelector('.cb-vols'));
+    vider(scene.querySelector('.cb-eclats'));
+    document.querySelectorAll('.cb-volant').forEach((x) => x.remove());
     elSomme.classList.remove('pop', 'tombe', 'suspense');
     elSomme.dataset.anime = '1';
     elSomme.textContent = '?';
@@ -859,18 +1231,30 @@
     // Si le « STOP ! » est encore à l'écran, la révélation attend qu'il soit parti.
     const decal = resteAnnonce();
     decalRevelation = decal;
-    // 1) Les cartes se retournent une à une, la somme reste un « ? »
+    // 1) Les cartes se retournent une à une et tombent dans la corbeille ; la somme reste un « ? »
     cartesDom.forEach((d, i) => {
       setTimeout(() => {
         d.classList.add('revelee');
-        if (!reduit) vibrer(15);
+        if (!reduit && h.cartes[i]) {
+          vibrer(15);
+          const depuis = d.querySelector('.mini-flip') || d;
+          setTimeout(() => { if (scene.isConnected) volerVersCorbeille(depuis, scene, h.cartes[i], i); }, DEPART_VOL);
+        }
       }, decal + (reduit ? 0 : 700) + i * (reduit ? 0 : pas));
     });
-    // 2) Toutes les cartes sont visibles : le « ? » tremble…
-    const finCartes = reduit ? 0 : 700 + Math.max(0, cartesDom.length - 1) * pas + 600;
-    setTimeout(() => { if (!reduit) elSomme.classList.add('suspense'); }, decal + finCartes);
-    // 3) … et la valeur de la Corbeille tombe d'un coup.
+    // 2) Toutes les cartes sont dedans : le couvercle se ferme, puis la corbeille se secoue…
+    const finCartes = reduit ? 0 : 700 + Math.max(0, cartesDom.length - 1) * pas + FIN_CARTES;
     setTimeout(() => {
+      if (reduit) return;
+      scene.classList.add('ferme');
+      vibrer(30);
+      setTimeout(() => scene.classList.add('secoue'), 380);
+    }, decal + finCartes);
+    // 3) … elle s'ouvre d'un coup et la valeur de la Corbeille sort.
+    setTimeout(() => {
+      scene.classList.remove('secoue');
+      scene.classList.add('ferme', 'ouvre');
+      if (!reduit) eclatCorbeille(scene);
       elSomme.classList.remove('suspense');
       elSomme.textContent = h.somme;
       elSomme.dataset.anime = '';
@@ -885,6 +1269,7 @@
   function rendreAttente() {
     const actifs = etat.joueurs.filter((j) => !j.exclu);
     $('att-moi').textContent = etat.moi.nom;
+    poserAvatar($('att-avatar'), avatarDe(etat.moi.id));
     $('att-nb').textContent = actifs.length;
     const chef = !!etat.moi.chef;
     remplirListeJoueurs($('att-liste'), actifs, { moiId: etat.moi.id, exclure: chef });
@@ -896,6 +1281,7 @@
       chargerLien(etat.code);
       $('att-demo').classList.toggle('cache', !etat.demo);
       if (document.activeElement !== $('sel-c-tours')) $('sel-c-tours').value = String(etat.nbTours);
+      if (document.activeElement !== $('sel-c-delai')) $('sel-c-delai').value = String(etat.delai);
       const manque = etat.minJoueurs - actifs.length;
       $('btn-c-demarrer').disabled = manque > 0;
       $('att-min').textContent = manque > 0
@@ -911,8 +1297,17 @@
     const L = e.limite;
     const n = e.nbJoueursTour;
     $('j-tour').textContent = e.tour + ' / ' + e.nbTours;
+    // Les tours en petits traits : faits, en cours, à venir
+    const tp = $('j-tours-points');
+    if (tp.dataset.cle !== e.tour + '/' + e.nbTours) {
+      tp.dataset.cle = e.tour + '/' + e.nbTours;
+      vider(tp);
+      for (let k = 1; k <= e.nbTours; k++) tp.appendChild(el('i', k < e.tour ? 'fait' : k === e.tour ? 'ici' : ''));
+    }
+    // Avant le tour et au STOP, un écran dédié porte le bouton du meneur.
+    const ecranDedie = moi.participe && (e.phase === 'distribution' || e.phase === 'stop');
     // Commandes de la partie (créateur qui joue aussi)
-    $('j-chef').classList.toggle('cache', !moi.chef);
+    $('j-chef').classList.toggle('cache', !moi.chef || ecranDedie);
     if (moi.chef) {
       const voir = (id, oui) => $(id).classList.toggle('cache', !oui);
       voir('btn-c-lancer', e.phase === 'distribution');
@@ -931,7 +1326,9 @@
     const peutRepondre = !!(p && p.etape === 'reponses' && !aMoi && moi.participe && !p.repondus.includes(moi.id));
     $('j-chrono').textContent = p ? `${p.index + 1} / ${p.total}` : '—';
     $('j-chrono').classList.toggle('urgent', aMoi || peutRepondre);
+    $('j-chrono').classList.toggle('cache', !(e.phase === 'trading' && p));
     afficherOrdre($('j-ordre'), p, moi.id);
+    afficherParleurs($('j-parleurs'), p, moi.id, e.phase === 'trading');
 
     // Bandeau d'état
     const b = $('j-bandeau');
@@ -940,7 +1337,8 @@
     if (!moi.participe) { texte = 'Tu ne participes pas à ce tour.'; classe = 'ferme'; }
     else if (e.phase === 'distribution') texte = 'Nouvelle carte ! Touche-la pour la voir. Le tour va bientôt commencer.';
     else if (e.phase === 'trading' && p) {
-      if (aMoi && p.etape === 'annonce') { texte = 'C’est à toi ! Annonce ton prix d’achat et ton prix de vente.'; classe = 'alerte'; }
+      if (aMoi && p.etape === 'annonce' && p.essai > 1) { texte = `Personne n’a pris ! Essai ${p.essai}/${p.essaisMax} : change ton prix, ou passe ton tour.`; classe = 'alerte'; }
+      else if (aMoi && p.etape === 'annonce') { texte = 'C’est à toi ! Annonce ton prix d’achat et ton prix de vente.'; classe = 'alerte'; }
       else if (aMoi) { texte = 'Les autres répondent à ton annonce…'; classe = 'ouvert'; }
       else if (p.etape === 'annonce') { texte = `Au tour de ${p.nom} d’annoncer ses prix…`; classe = 'ouvert'; }
       else if (peutRepondre) { texte = `${p.nom} a annoncé : Deal ou Passe ?`; classe = 'alerte'; }
@@ -948,7 +1346,7 @@
     } else if (e.phase === 'stop') { texte = 'Stop ! Tout le monde a parlé. Attends la révélation…'; classe = 'ferme'; }
     else if (e.phase === 'revelation') { texte = e.tour < e.nbTours ? 'Révélation ! Prochain tour dans un instant.' : 'Révélation du dernier tour !'; classe = 'alerte'; }
     b.textContent = texte;
-    b.className = 'bandeau ' + classe;
+    b.className = 'bandeau ' + classe + (ecranDedie ? ' cache' : '');
 
     // Carte
     const carte = moi.carte;
@@ -982,6 +1380,14 @@
     bouton.setAttribute('aria-label', visible ? 'Cacher ta carte' : 'Retourner ta carte');
     $('j-carte-titre').textContent = carte === null ? 'Pas encore de carte'
       : visible ? 'Ta carte (touche-la pour la cacher)' : 'Ta carte est face cachée';
+    // Carte regardée : on prévient le serveur (« prêt »). Seul ce fait est partagé, jamais la carte.
+    if (visible && e.phase === 'distribution' && moi.participe && cleVu !== cleCarte) {
+      const moiPub = e.joueurs.find((j) => j.id === moi.id);
+      if (!moiPub || !moiPub.pret) socket.emit('vu', {}, () => {});
+      cleVu = cleCarte;
+    }
+    // Au STOP, la carte est dans les pastilles : la grande zone est rangée.
+    $('j-zone-carte').classList.toggle('cache', e.phase === 'stop' && moi.participe);
 
     // Position, deals, gains
     const pos = moi.position;
@@ -1003,10 +1409,26 @@
     $('in-achat').disabled = !monTour || pos >= L;
     $('in-vente').disabled = !monTour || pos <= -L;
     $('btn-deux').disabled = !monTour;
+    const essai = p && p.essai > 1 ? p.essai : 0;
+    $('j-essai-offre').classList.toggle('cache', !(monTour && essai));
+    $('j-essai-offre').textContent = essai ? `Essai ${essai}/${p.essaisMax}` : '';
+    $('btn-renoncer').classList.toggle('cache', !(monTour && essai));
+    $('btn-deux').textContent = monTour && essai ? 'Annoncer mon nouveau prix' : 'Annoncer mes prix';
+    // Nouvel essai : on remet les anciens prix, à corriger. Nouvelle annonce : 3 deals par défaut.
+    const cleSaisie = monTour ? `${e.code}:${e.tour}:${p.index}:${p.essai}` : '';
+    if (cleSaisie && cleSaisie !== derniereSaisie) {
+      derniereSaisie = cleSaisie;
+      const pr = essai ? p.precedent : null;
+      $('in-achat').value = pr && pr.achat !== null && !$('in-achat').disabled ? pr.achat : '';
+      $('in-vente').value = pr && pr.vente !== null && !$('in-vente').disabled ? pr.vente : '';
+      maxChoisi = pr && pr.max ? pr.max : 3;
+      majMax();
+    }
     let aide = '';
     if (e.phase === 'distribution') aide = moi.chef ? 'Regarde ta carte, puis appuie sur « Lancer le tour » en haut.' : 'Le tour commence quand l’animateur le lance.';
     else if (e.phase !== 'trading') aide = 'Le tour est terminé.';
     else if (!monTour) aide = aMoi ? 'Annonce envoyée.' : `Tu annonceras quand ce sera ton tour (${p ? p.nom : '?'} parle).`;
+    else if (essai) aide = 'Rapproche tes prix (achète plus cher, vends moins cher) pour trouver preneur.';
     else if (pos >= L) aide = `Position +${L} : limite atteinte, annonce seulement un prix de vente.`;
     else if (pos <= -L) aide = `Position −${L} : limite atteinte, annonce seulement un prix d’achat.`;
     else aide = 'Les autres joueurs pourront te vendre à ton prix d’achat ou t’acheter à ton prix de vente.';
@@ -1021,7 +1443,10 @@
     zoneAnnonce.classList.toggle('a-repondre', peutRepondre);
     if (voirAnnonce) {
       $('j-qui-annonce').textContent = aMoi ? 'Ton annonce' : p.nom;
+      poserAvatar($('j-avatar-annonce'), avatarDe(p.id));
       $('j-num-parole').textContent = `${p.index + 1} / ${p.total}`;
+      $('j-essai').classList.toggle('cache', !(p.essai > 1));
+      $('j-essai').textContent = p.essai > 1 ? `Essai ${p.essai}/${p.essaisMax}` : '';
       const enAttente = p.etape === 'annonce';
       $('j-annonce-vide').classList.toggle('cache', !enAttente);
       $('j-annonce-vide').textContent = enAttente ? `${p.nom} réfléchit à ses prix…` : '';
@@ -1041,7 +1466,12 @@
     remplirOffres($('j-asks'), asks, 'Plus disponible', peutRepondre, pos, L, moi.id);
     $('btn-passer').classList.toggle('cache', !peutRepondre);
 
-    // Feuille de score
+    // Écrans « Prêts ? » (avant le tour) et STOP (avant la révélation)
+    rendrePrets(e, moi, grande);
+    rendreStop(e, moi, mesDealsTour);
+
+    // Feuille de score : cachée tant qu'il n'y a aucun deal (elle n'encombre pas l'écran)
+    $('j-feuille-panneau').classList.toggle('cache', !e.mesDeals.length);
     const gt = $('j-gains-tours');
     vider(gt);
     e.mesGains.forEach((g, i) => {
@@ -1119,6 +1549,217 @@
       });
       if (!mesDealsTour.length) det.appendChild(el('li', null, 'Aucun deal ce tour-ci : gain nul.'));
     }
+    rendreClassementTour($('j-classement'), $('j-classement-liste'), $('j-classement-sur'), h, moi.id);
+  }
+
+  /* ---------- Avant le tour : « Prêts ? » ---------- */
+  function rendrePrets(e, moi, carteEnGrand) {
+    const box = $('j-prets');
+    const voir = e.phase === 'distribution' && moi.participe && !carteEnGrand;
+    box.classList.toggle('cache', !voir);
+    if (!voir) return;
+    const nouveau = box.dataset.tour !== e.code + ':' + e.tour;
+    if (nouveau) {
+      box.dataset.tour = e.code + ':' + e.tour;
+      box.classList.remove('entre');
+      void box.offsetWidth;
+      if (!mouvementReduit()) box.classList.add('entre');
+    }
+    $('j-prets-num').textContent = e.tour;
+    $('j-prets-total').textContent = e.nbTours;
+    const joueurs = e.joueurs.filter((j) => !j.exclu);
+    // Moi d'abord, puis les autres dans l'ordre d'arrivée
+    joueurs.sort((a, b) => (a.id === moi.id ? -1 : b.id === moi.id ? 1 : 0));
+    const grille = $('j-prets-grille');
+    if (nouveau || grille.dataset.cle !== joueurs.map((j) => j.id).join(',')) {
+      grille.dataset.cle = joueurs.map((j) => j.id).join(',');
+      vider(grille);
+      joueurs.forEach((j, i) => {
+        const d = el('div', 'ep-joueur' + (j.id === moi.id ? ' moi' : ''));
+        d.dataset.id = j.id;
+        d.style.setProperty('--d', (120 + i * 60) + 'ms');
+        const a = el('span', 'avatar');
+        poserAvatar(a, Number.isInteger(j.avatar) ? j.avatar : 0);
+        d.appendChild(a);
+        d.appendChild(el('span', 'ep-nom', j.id === moi.id ? 'Toi' : j.nom.split(' ')[0]));
+        grille.appendChild(d);
+      });
+    }
+    let prets = 0;
+    joueurs.forEach((j) => {
+      const d = grille.querySelector(`[data-id="${CSS.escape(j.id)}"]`);
+      if (!d) return;
+      if (j.pret) prets++;
+      if (j.pret && !d.classList.contains('pret') && !nouveau && !mouvementReduit()) {
+        d.classList.add('vient'); // le ✓ « pop » quand le joueur vient de regarder sa carte
+        setTimeout(() => d.classList.remove('vient'), 600);
+      }
+      d.classList.toggle('pret', !!j.pret);
+    });
+    const total = joueurs.length;
+    const tous = prets >= total;
+    $('j-prets-jauge').style.transform = `scaleX(${total ? prets / total : 0})`;
+    $('j-prets-compte').textContent = tous ? 'Tout le monde est prêt !' : `${prets} joueur${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${total}`;
+    $('j-prets-texte').textContent = tous ? 'On peut y aller.' : 'Regardez vos cartes…';
+    box.classList.toggle('tous', tous);
+    const btn = $('btn-p-lancer');
+    btn.classList.toggle('cache', !moi.chef);
+    btn.textContent = tous ? 'Lancer le tour' : `Lancer quand même (${prets}/${total})`;
+    $('j-prets-attente').classList.toggle('cache', !!moi.chef);
+  }
+  $('btn-p-lancer').addEventListener('click', () => $('btn-c-lancer').click());
+
+  /* ---------- STOP : la Corbeille attend d'être révélée ---------- */
+  function rendreStop(e, moi, mesDealsTour) {
+    const box = $('j-stop');
+    const voir = e.phase === 'stop' && moi.participe;
+    box.classList.toggle('cache', !voir);
+    if (!voir) return;
+    const scene = $('j-stop-scene');
+    if (!scene.firstChild) scene.innerHTML = DESSIN_CORBEILLE; // dessin fixe, aucune donnée de joueur
+    const chips = $('j-stop-chips');
+    vider(chips);
+    const chip = (texte, valeur, classe) => {
+      const c = el('span', 'es-chip');
+      c.appendChild(document.createTextNode(texte + ' '));
+      c.appendChild(el('b', classe || null, valeur));
+      chips.appendChild(c);
+    };
+    mesDealsTour.forEach((d) => chip(d.sens === 'achat' ? 'Achat' : 'Vente', String(d.prix), d.sens === 'achat' ? 'bleu' : 'rouge'));
+    if (!mesDealsTour.length) chip('Deals', '0');
+    chip('Position', fmtSigne(moi.position), classeSigne(moi.position));
+    if (moi.carte !== null) {
+      const rouge = moi.enseigne === 'coeur' || moi.enseigne === 'carreau';
+      chip('Ta carte', (moi.carte === 1 ? 'A' : moi.carte) + (SYMBOLES[moi.enseigne] || ''), rouge ? 'rouge' : null);
+    }
+    $('btn-s-reveler').classList.toggle('cache', !moi.chef);
+    $('j-stop-attente').classList.toggle('cache', !!moi.chef);
+  }
+  $('btn-s-reveler').addEventListener('click', () => $('btn-c-reveler').click());
+
+  /* ---------- Classement après chaque tour, façon jeu télé ---------- */
+  const HAUTEUR_LIGNE = 62;
+  function rendreClassementTour(box, liste, elSur, h, moiId) {
+    const e = etat;
+    box.classList.toggle('cache', !h);
+    if (!h) { box.classList.remove('plein', 'termine'); return; }
+    elSur.textContent = `Après le tour ${h.tour} sur ${e.nbTours}`;
+    // Totaux avant ce tour et après ce tour, à partir des tours déjà révélés
+    const totaux = new Map();
+    for (const r of e.historique) {
+      if (r.tour > h.tour) continue;
+      for (const g of r.gains) {
+        const t = totaux.get(g.id) || { id: g.id, nom: g.nom, avant: 0, gain: 0 };
+        if (r.tour < h.tour) t.avant += g.gain; else t.gain += g.gain;
+        totaux.set(g.id, t);
+      }
+    }
+    const lignes = [...totaux.values()];
+    const avant = [...lignes].sort((a, b) => b.avant - a.avant || a.nom.localeCompare(b.nom));
+    const apres = [...lignes].sort((a, b) => (b.avant + b.gain) - (a.avant + a.gain) || a.nom.localeCompare(b.nom));
+    liste.style.height = (lignes.length * HAUTEUR_LIGNE) + 'px';
+    const cle = e.code + '-' + h.tour + '-classement-' + box.id;
+    const dejaFait = animations.has(cle);
+    if (liste.dataset.cle === cle) return; // déjà construit pour ce tour
+    liste.dataset.cle = cle;
+    vider(liste);
+    box.classList.remove('attente', 'arrivee', 'plein', 'termine'); // l'encadré sert d'un tour à l'autre
+    const elems = lignes.map((l) => {
+      const ia = avant.indexOf(l);
+      const ib = apres.indexOf(l);
+      const d = el('div', 'ct-ligne' + (l.id === moiId ? ' moi' : ''));
+      d.appendChild(el('b', 'ct-rang', String(ia + 1)));
+      const a = el('span', 'avatar');
+      poserAvatar(a, avatarDe(l.id));
+      d.appendChild(a);
+      d.appendChild(el('span', 'ct-nom', l.id === moiId ? l.nom + ' (toi)' : l.nom));
+      d.appendChild(el('span', 'ct-gain ' + classeSigne(l.gain), fmtSigne(l.gain)));
+      d.appendChild(el('span', 'ct-fleche'));
+      d.appendChild(el('b', 'ct-total ' + classeSigne(l.avant), fmtSigne(l.avant)));
+      liste.appendChild(d);
+      return { l, d, ia, ib };
+    });
+    const placer = (x, i) => {
+      x.d.style.transform = `translateY(${i * HAUTEUR_LIGNE}px)`;
+      x.d.classList.toggle('premier', i === 0);
+      x.d.querySelector('.ct-rang').textContent = String(i + 1);
+    };
+    const finir = (anime) => {
+      elems.forEach((x) => {
+        placer(x, x.ib);
+        const t = x.d.querySelector('.ct-total');
+        const v = x.l.avant + x.l.gain;
+        if (!anime) { t.textContent = fmtSigne(v); t.className = 'ct-total ' + classeSigne(v); }
+        const f = x.d.querySelector('.ct-fleche');
+        f.textContent = x.ib < x.ia ? '▲' + (x.ia - x.ib) : x.ib > x.ia ? '▼' + (x.ib - x.ia) : '=';
+        f.className = 'ct-fleche ' + (x.ib < x.ia ? 'monte' : x.ib > x.ia ? 'descend' : '');
+        x.d.classList.add('fini');
+        x.d.classList.remove('montre');
+      });
+    };
+    const depart = decalRevelation + dureeRevelation(h.cartes.length) + 2300;
+    /** Le classement prend tout l'écran ; les lignes entrent par la gauche, l'une après l'autre. */
+    const ouvrir = () => {
+      box.classList.remove('attente');
+      box.classList.add('plein', 'arrivee');
+      elems.forEach((x, k) => setTimeout(() => x.d.classList.add('arrive'), 250 + k * 90));
+      return 250 + elems.length * 90 + 450; // fin de l'entrée des lignes
+    };
+    const termine = (ms) => setTimeout(() => box.classList.add('termine'), ms); // le bouton « Continuer » arrive
+    if (dejaFait || mouvementReduit() || h.tour === 1) {
+      // Au 1er tour, il n'y a pas d'« avant » : on affiche directement le classement.
+      elems.forEach((x) => placer(x, x.ib));
+      if (h.tour === 1 && !dejaFait && !mouvementReduit()) {
+        animations.add(cle);
+        box.classList.add('attente');
+        elems.forEach((x) => { x.d.querySelector('.ct-total').textContent = fmtSigne(0); });
+        setTimeout(() => {
+          if (!box.isConnected || liste.dataset.cle !== cle) return;
+          const entree = ouvrir();
+          elems.forEach((x, k) => setTimeout(() => {
+            compter(x.d.querySelector('.ct-total'), x.l.gain, 700, fmtSigne, () => {});
+            x.d.querySelector('.ct-total').className = 'ct-total ' + classeSigne(x.l.gain);
+          }, 250 + k * 90));
+          termine(entree + 400);
+        }, depart);
+      } else finir(false);
+      return;
+    }
+    animations.add(cle);
+    elems.forEach((x) => placer(x, x.ia));
+    box.classList.add('attente');
+    setTimeout(() => {
+      if (!box.isConnected || liste.dataset.cle !== cle) return;
+      const entree = ouvrir();
+      // 1) le gain du tour de chacun s'affiche
+      elems.forEach((x, k) => setTimeout(() => x.d.classList.add('montre'), entree + k * 120));
+      // 2) les totaux comptent jusqu'au nouveau score
+      const compte = entree + 200 + elems.length * 120;
+      setTimeout(() => elems.forEach((x) => {
+        const t = x.d.querySelector('.ct-total');
+        const v = x.l.avant + x.l.gain;
+        compterDe(t, x.l.avant, v, 700, fmtSigne);
+        t.className = 'ct-total ' + classeSigne(v);
+      }), compte);
+      // 3) les lignes glissent à leur nouvelle place
+      setTimeout(() => { finir(true); vibrer(30); }, compte + 1000);
+      termine(compte + 2100);
+    }, depart);
+  }
+  // « Continuer » : le classement quitte le plein écran et reste dans la page, sous la révélation.
+  document.querySelectorAll('[data-ct-fermer]').forEach((b) => b.addEventListener('click', () => {
+    b.closest('.classement-tour').classList.remove('plein');
+  }));
+  /** Compte d'une valeur à une autre (le total passe de l'ancien score au nouveau). */
+  function compterDe(elt, de, a, ms, format) {
+    if (mouvementReduit()) { elt.textContent = format(a); return; }
+    const debut = performance.now();
+    const pas = (now) => {
+      const p = Math.min(1, (now - debut) / ms);
+      elt.textContent = format(Math.round(de + (a - de) * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(pas);
+    };
+    requestAnimationFrame(pas);
   }
 
   /*
@@ -1191,6 +1832,7 @@
     remplirListeJoueurs($('a-liste-lobby'), actifs, { exclure: true });
     $('a-demo').classList.toggle('cache', !e.demo);
     if (document.activeElement !== $('sel-tours')) $('sel-tours').value = String(e.nbTours);
+    if (document.activeElement !== $('sel-delai')) $('sel-delai').value = String(e.delai);
     const manque = e.minJoueurs - actifs.length;
     $('btn-demarrer').disabled = manque > 0;
     $('a-min').textContent = manque > 0
@@ -1203,10 +1845,16 @@
     $('a-tour').textContent = `Tour ${e.tour} / ${e.nbTours}`;
     const p = e.parole;
     let textePhase = '';
-    if (e.phase === 'distribution') textePhase = 'Cartes distribuées : lance le tour quand tout le monde a vu sa carte.';
+    if (e.phase === 'distribution') {
+      const actifs = e.joueurs.filter((j) => !j.exclu);
+      const prets = actifs.filter((j) => j.pret).length;
+      textePhase = prets >= actifs.length
+        ? `Tout le monde a vu sa carte (${prets}/${actifs.length}) : lance le tour !`
+        : `Cartes distribuées : ${prets}/${actifs.length} joueurs ont vu leur carte.`;
+    }
     else if (e.phase === 'trading' && p) {
       textePhase = p.etape === 'annonce'
-        ? `${p.nom} annonce ses prix…`
+        ? `${p.nom} annonce ses prix…${p.essai > 1 ? ` (essai ${p.essai}/${p.essaisMax})` : ''}`
         : `Les autres répondent : ${p.repondus.length} / ${Math.max(0, e.nbJoueursTour - 1)}`;
     } else if (e.phase === 'stop') textePhase = 'Stop ! Tout le monde a parlé.';
     else if (e.phase === 'revelation') textePhase = 'Révélation';
@@ -1214,6 +1862,8 @@
     phase.textContent = textePhase;
     phase.className = 'phase ' + (e.phase === 'trading' ? 'vert' : '');
     $('a-chrono').textContent = e.phase === 'trading' && p ? p.nom : e.phase === 'stop' ? 'Stop' : '—';
+    $('a-avatar').classList.toggle('cache', !(e.phase === 'trading' && p));
+    if (e.phase === 'trading' && p) poserAvatar($('a-avatar'), avatarDe(p.id));
     afficherOrdre($('a-ordre'), p, null);
     $('btn-joueur-suivant').classList.toggle('cache', e.phase !== 'trading');
 
@@ -1276,6 +1926,7 @@
         ul.appendChild(li);
       });
     }
+    rendreClassementTour($('a-classement'), $('a-classement-liste'), $('a-classement-sur'), h, null);
 
     // Joueurs
     const totaux = new Map();
@@ -1314,7 +1965,14 @@
       if (!l) return;
       const col = el('div', 'podium-col p' + (i + 1) + (l.id === moiId ? ' moi' : ''));
       const et = el('div', 'podium-etiquette');
-      et.appendChild(el('div', 'podium-avatar', initiales(l.nom)));
+      if (i === 0) {
+        const couronne = el('div', 'podium-couronne');
+        couronne.innerHTML = '<svg viewBox="0 0 40 26" aria-hidden="true"><path d="M3 24 L6 6 L14 15 L20 2 L26 15 L34 6 L37 24 Z" fill="#ffd54a" stroke="#b8860b" stroke-width="2" stroke-linejoin="round"/><circle cx="20" cy="17" r="2.6" fill="#c0392b"/><circle cx="11" cy="19" r="1.8" fill="#1c6fae"/><circle cx="29" cy="19" r="1.8" fill="#1c6fae"/></svg>';
+        et.appendChild(couronne);
+      }
+      const av = el('div', 'podium-avatar');
+      poserAvatar(av, Number.isInteger(l.avatar) ? l.avatar : 0);
+      et.appendChild(av);
       et.appendChild(el('div', 'podium-nom', l.nom + (l.id === moiId ? ' (toi)' : '')));
       et.appendChild(el('div', 'podium-score ' + classeSigne(l.total), fmtSigne(l.total)));
       col.appendChild(et);
@@ -1335,6 +1993,21 @@
     effacerEffets(); // ni STOP, ni tampon, ni confettis du dernier tour par-dessus le podium
     const scene = $('res-podium');
     construirePodium(scene, f.classement, moiId);
+    // Les suivants (4e, 5e…) sous le podium, révélés après le 1er
+    const suite = $('res-suite');
+    vider(suite);
+    suite.classList.remove('montre');
+    f.classement.slice(3).forEach((l, i) => {
+      const li = el('li', l.id === moiId ? 'moi' : null);
+      li.style.setProperty('--d', (i * 70) + 'ms');
+      li.appendChild(el('b', 'res-suite-rang', l.rang));
+      const a = el('span', 'avatar');
+      poserAvatar(a, Number.isInteger(l.avatar) ? l.avatar : 0);
+      li.appendChild(a);
+      li.appendChild(el('span', 'res-suite-nom', l.nom + (l.id === moiId ? ' (toi)' : '')));
+      li.appendChild(el('b', 'res-suite-score ' + classeSigne(l.total), fmtSigne(l.total)));
+      suite.appendChild(li);
+    });
     const annonce = $('res-annonce');
     const zoneMoi = $('res-moi');
     zoneMoi.classList.remove('montre');
@@ -1391,6 +2064,7 @@
       fini = true;
       minuteursPodium.forEach(clearTimeout);
       [3, 2, 1].forEach(sortir);
+      suite.classList.add('montre');
       $('btn-res-passer').classList.add('cache');
       dire(f.prix.trader.noms.length > 1 ? 'Égalité au sommet !' : 'Bravo ' + (f.classement[0] ? f.classement[0].nom : '') + ' !', 'or');
       zoneMoi.classList.add('montre');
@@ -1403,9 +2077,16 @@
 
     if (mouvementReduit()) { finalePodium(); return; }
     const etape = (ms, fn) => minuteursPodium.push(setTimeout(fn, ms));
-    etape(400, () => dire('3e place'));
+    // On annonce le vrai rang : en cas d'égalité, deux joueurs peuvent être « 2e ex æquo ».
+    const place = (i) => {
+      const l = f.classement[i];
+      if (!l) return '';
+      const exAequo = f.classement.filter((x) => x.rang === l.rang).length > 1;
+      return (l.rang === 1 ? '1re place' : l.rang + 'e place') + (exAequo ? ' ex æquo' : '');
+    };
+    etape(400, () => dire(place(2)));
     etape(900, () => { sortir(3); vibrer(40); });
-    etape(2300, () => dire('2e place'));
+    etape(2300, () => dire(place(1)));
     etape(2800, () => { sortir(2); vibrer(40); });
     etape(4200, () => dire('Et la 1re place revient à…', 'suspense'));
     etape(6200, () => { sortir(1); dire('Trader du jour !', 'or'); confettis(150); vibrer([60, 40, 60, 40, 220]); });
@@ -1469,6 +2150,7 @@
       const li = el('li', 'ligne-cl' + (l.id === moiId ? ' moi' : '') + (premiereFois ? ' apparition' : ''));
       if (premiereFois) li.style.animationDelay = (1.3 + i * 0.06) + 's';
       li.appendChild(el('span', 'cl-rang', l.rang));
+      li.appendChild(avatarEl(Number.isInteger(l.avatar) ? l.avatar : 0, 'cl-avatar'));
       const corps = el('div', 'cl-corps');
       const nom = el('div', 'cl-nom', l.nom + (l.id === moiId ? ' (toi)' : ''));
       if (l.robot) nom.appendChild(el('span', 'tag', 'robot'));
@@ -1563,6 +2245,37 @@
   // ================================================================
   // Ordre de parole : « Ada → Bob → Toi → … », celui qui parle en gras
   // ================================================================
+  /** La bande des joueurs : avatars dans l'ordre de parole, celui qui parle en grand. */
+  function afficherParleurs(box, p, moiId, actif) {
+    box.classList.toggle('cache', !(actif && p));
+    if (!actif || !p) return;
+    const cle = p.ordre.map((x) => x.id + ':' + avatarDe(x.id)).join(',');
+    if (box.dataset.cle !== cle) {
+      box.dataset.cle = cle;
+      vider(box);
+      p.ordre.forEach((x) => {
+        const d = el('div', 'parleur');
+        d.dataset.id = x.id;
+        const a = el('span', 'avatar');
+        poserAvatar(a, avatarDe(x.id));
+        d.appendChild(a);
+        d.appendChild(el('span', 'parleur-nom', x.id === moiId ? 'Toi' : x.nom.split(' ')[0]));
+        box.appendChild(d);
+      });
+    }
+    const repondus = p.etape === 'reponses' ? p.repondus : [];
+    [...box.children].forEach((d, i) => {
+      d.classList.toggle('parle', i === p.index);
+      d.classList.toggle('fini', i < p.index);
+      d.classList.toggle('moi', d.dataset.id === moiId);
+      d.classList.toggle('repondu', i !== p.index && repondus.includes(d.dataset.id));
+    });
+    const actuel = box.children[p.index];
+    if (actuel && box.scrollWidth > box.clientWidth) {
+      box.scrollTo({ left: actuel.offsetLeft - box.clientWidth / 2 + actuel.offsetWidth / 2, behavior: mouvementReduit() ? 'auto' : 'smooth' });
+    }
+  }
+
   function afficherOrdre(elOrdre, p, moiId) {
     vider(elOrdre);
     if (!p) return;

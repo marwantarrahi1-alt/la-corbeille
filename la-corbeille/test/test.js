@@ -46,28 +46,34 @@ async function main() {
   const code = c.code;
 
   const joueurs = [];
-  for (const nom of ['Alice', 'Bruno', 'Chloé', 'David', 'Emma']) {
+  for (const [k, nom] of ['Alice', 'Bruno', 'Chloé', 'David', 'Emma'].entries()) {
     const s = await client(nom);
-    const r = await emit(s, 'rejoindre', { code, nom });
+    const r = await emit(s, 'rejoindre', { code, nom, avatar: k });
     assert.ok(r.ok, 'inscription ' + nom);
     s.jeton = r.jeton;
     s.id = r.id;
     joueurs.push(s);
   }
   ok(joueurs.length === 5, '5 joueurs inscrits');
+  await pause(100);
+  ok(anim.etat.joueurs.every((j, k) => j.avatar === k), 'chaque joueur garde le personnage choisi');
   const [A, B, C, D, E] = joueurs;
 
   const intrus = await client('intrus');
   ok(!(await emit(intrus, 'rejoindre', { code, nom: 'alice' })).ok, 'pseudo en double refusé (majuscules ignorées)');
   ok(!(await emit(intrus, 'rejoindre', { code, nom: 'UnPseudoBienTropLong' })).ok, 'pseudo de plus de 15 caractères refusé');
-  const h = await emit(intrus, 'rejoindre', { code, nom: '<b>Zo</b>' });
+  const h = await emit(intrus, 'rejoindre', { code, nom: '<b>Zo</b>', avatar: 99 });
   ok(h.ok && !/[<>]/.test(h.nom), `HTML retiré du pseudo (« ${h.nom} »)`);
+  await pause(100);
+  const zo = anim.etat.joueurs.find((j) => j.id === h.id);
+  ok(zo && Number.isInteger(zo.avatar) && zo.avatar >= 0 && zo.avatar < 12, 'personnage inconnu (99) remplacé par un personnage valide');
   ok((await emit(anim, 'exclure', { joueurId: h.id })).ok, 'l’animateur peut exclure un joueur');
   ok(!(await emit(intrus, 'demarrer')).ok, 'un joueur ne peut pas lancer la partie');
   ok(!(await emit(intrus, 'rejoindre', { code: 'ZZZZZ', nom: 'X' })).ok, 'code de salle inconnu refusé');
 
   console.log('\n2) Tour 1 : distribution et anti-triche');
-  ok((await emit(anim, 'reglages', { tours: 2 })).ok, 'réglages : 2 tours');
+  ok(!(await emit(anim, 'reglages', { tours: 2, delai: 12 })).ok, 'temps de réponse non prévu (12 s) refusé');
+  ok((await emit(anim, 'reglages', { tours: 2, delai: 30 })).ok, 'réglages : 2 tours, 30 s pour répondre');
   ok((await emit(anim, 'demarrer')).ok, 'partie lancée');
   await pause(150);
   const cartes = {};
@@ -88,6 +94,8 @@ async function main() {
   const p0 = A.etat.parole;
   ok(p0 && p0.total === 5 && p0.ordre.length === 5 && p0.index === 0 && p0.etape === 'annonce',
     `ordre de parole tiré au hasard (${p0.ordre.map((x) => x.nom).join(' → ')})`);
+  ok(p0.duree === 60000 && p0.reste > 55000 && p0.reste <= 60000 && p0.essai === 1 && p0.essaisMax === 3,
+    'minuteur : 60 s pour annoncer (2 × 30 s), essai 1/3');
   const parId = new Map(joueurs.map((s) => [s.id, s]));
   const ordre = p0.ordre.map((x) => parId.get(x.id));
   const [S1, S2, S3, S4, X] = ordre; // X parle en dernier
@@ -153,13 +161,27 @@ async function main() {
   ok(!(await emit(X2, 'reprendre', { role: 'animateur', code, jeton: X.jeton })).ok, 'un joueur ne peut pas se faire passer pour l’animateur');
   for (const s of [S1, S2, S3, X2]) await emit(s, 'passer');
   await pause(60);
-  ok(X2.etat.parole.index === 4 && X2.etat.parole.id === X2.etat.moi.id, `tout le monde a répondu : c’est à ${X.nom}`);
+  const pe = S4.etat.parole;
+  ok(pe.index === 3 && pe.etape === 'annonce' && pe.essai === 2 && pe.precedent && pe.precedent.achat === 43,
+    `personne n’a pris : ${S4.nom} retente (essai 2/3, anciens prix gardés)`);
+  ok(!(await emit(S1, 'renoncer')).ok, 'seul celui qui a la parole peut passer son tour');
+  ok((await emit(S4, 'renoncer')).ok, `${S4.nom} passe son tour`);
+  await pause(60);
+  ok(X2.etat.parole.index === 4 && X2.etat.parole.id === X2.etat.moi.id && X2.etat.parole.essai === 1, `c’est à ${X.nom}`);
   const bloque = await emit(X2, 'offre', { achat: 40, vente: 50 });
   ok(!bloque.ok && /Limite/.test(bloque.erreur), `à +3, il ne peut annoncer qu’un prix de vente : « ${bloque.erreur} »`);
   ok((await emit(X2, 'offre', { vente: 50 })).ok, `${X.nom} annonce seulement « je vends à 50 »`);
   for (const s of [S1, S2, S3, S4]) await emit(s, 'passer');
+  await pause(60);
+  ok(X2.etat.parole.essai === 2, 'toujours personne : essai 2');
+  ok((await emit(X2, 'offre', { vente: 48 })).ok, `${X.nom} baisse son prix à 48`);
+  for (const s of [S1, S2, S3, S4]) await emit(s, 'passer');
+  await pause(60);
+  ok(X2.etat.parole.essai === 3, 'essai 3');
+  ok((await emit(X2, 'offre', { vente: 47 })).ok, `${X.nom} baisse encore : 47`);
+  for (const s of [S1, S2, S3, S4]) await emit(s, 'passer');
   await pause(100);
-  ok(S1.etat.phase === 'stop', 'tout le monde a parlé : « Stop ! » automatique');
+  ok(S1.etat.phase === 'stop', 'après 3 essais, la parole passe ; tout le monde a parlé : « Stop ! » automatique');
 
   console.log('\n6) Stop, révélation et calcul des gains');
   ok(!(await emit(S2, 'offre', { achat: 30, vente: 35 })).ok, 'plus aucune annonce après « Stop ! »');
@@ -187,13 +209,19 @@ async function main() {
   await pause(60);
   const actifs2 = [S1, S2, S3, S4, X2];
   const orateur2 = actifs2.find((s) => s.etat.moi.id === s.etat.parole.id);
-  await emit(orateur2, 'offre', { achat: 30, vente: 35 });
+  ok(!(await emit(orateur2, 'offre', { achat: 30, vente: 35, max: 4 })).ok, 'maximum de deals hors 1 à 3 refusé');
+  ok((await emit(orateur2, 'offre', { achat: 30, vente: 35, max: 1 })).ok, `${orateur2.nom} annonce 30 – 35, 1 deal maximum`);
   await pause(60);
-  const acheteur2 = actifs2.find((s) => s !== orateur2);
-  ok((await emit(acheteur2, 'accepter', { offreId: acheteur2.etat.offres.find((o) => o.cote === 'vente').id })).ok, 'un deal au tour 2');
+  ok(anim.etat.parole.dealsMax === 1, 'tout le monde voit « 1 deal maximum »');
+  const [acheteur2, autre2] = actifs2.filter((s) => s !== orateur2);
+  const offreV = acheteur2.etat.offres.find((o) => o.cote === 'vente');
+  ok((await emit(acheteur2, 'accepter', { offreId: offreV.id })).ok, 'un deal au tour 2');
+  ok(!(await emit(autre2, 'accepter', { offreId: offreV.id })).ok, 'un 2e deal est refusé : l’annonce ne voulait qu’1 deal');
+  await pause(60);
+  ok(anim.etat.parole.index === 1, 'annonce complète : la parole passe au joueur suivant');
   ok((await emit(anim, 'suivant')).ok, 'l’animateur peut passer au joueur suivant');
   await pause(60);
-  ok(anim.etat.parole.index === 1, 'la parole est passée au joueur suivant');
+  ok(anim.etat.parole.index === 2, 'la parole est passée au joueur suivant');
   await emit(anim, 'arreter');
   await emit(anim, 'reveler');
   ok(!(await emit(anim, 'tourSuivant')).ok, 'pas de 3e tour quand la partie en compte 2');
@@ -207,9 +235,10 @@ async function main() {
   ok(f && f.classement.length === 5 && f.prix.trader.noms.length >= 1 &&
     JSON.stringify(f.prix.teneur.noms.slice().sort()) === JSON.stringify(teneursAttendus),
     `classement et prix calculés (Teneur de marché : ${f.prix.teneur.noms.join(', ')})`);
-  ok((await emit(B, 'regle', { texte: 'Je coupe après 2 pertes <script>' })).ok, 'un joueur enregistre sa règle');
+  // S1 reste connecté (X, lui, a été déconnecté au point 5) : sinon la réponse n'arriverait jamais.
+  ok((await emit(S1, 'regle', { texte: 'Je coupe après 2 pertes <script>' })).ok, 'un joueur enregistre sa règle');
   await pause(100);
-  ok(anim.etat.regles.some((r) => r.nom === 'Bruno' && !r.regle.includes('<')), 'l’animateur voit la règle (HTML retiré)');
+  ok(anim.etat.regles.some((r) => r.nom === S1.nom && !r.regle.includes('<')), 'l’animateur voit la règle (HTML retiré)');
   const exp = await emit(anim, 'exporter');
   ok(exp.ok && exp.deals.length === deals.length + 1, 'export : tous les deals sont présents');
 
