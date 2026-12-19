@@ -73,13 +73,15 @@ Si le téléphone n'arrive pas à ouvrir la page :
    laisse **« Je joue aussi »** activé et choisis ton pseudo : tu auras ta carte, comme les autres.
 2. Dans la salle d'attente, clique sur **« +4 robots »** (bouton visible uniquement en mode test).
 3. Clique sur **« Lancer la partie »**, puis **« Lancer le tour »** (boutons en haut de ton écran de jeu).
-4. Chacun parle à son tour (ordre tiré au hasard) :
-   quand c'est à un robot, il annonce « j'achète à X – je vends à Y » autour de son estimation ;
-   quand c'est à toi, tu annonces tes deux prix et le nombre de deals que tu acceptes (1, 2 ou 3).
-   Les autres répondent **Deal !** ou **Passe** avant la fin du minuteur (15 s par défaut,
+4. Chacun parle à son tour (ordre tiré au hasard), et on fait **3 tours de table dans le même ordre**
+   (4 si un Flash info tombe pendant le tour) :
+   quand c'est à un robot, il annonce « j'achète à X – je vends à Y » en tenant compte des annonces des autres ;
+   quand c'est à toi, tu annonces tes deux prix et le nombre de contrats que tu proposes (1 par défaut,
+   jusqu'à ce qu'il te reste). Les autres touchent **Deal !** (1 contrat par appui, plusieurs appuis possibles)
+   puis **J'ai fini**, ou **Passe**, avant la fin du minuteur (15 s par défaut,
    réglable dans la salle d'attente : 10, 15, 20 ou 30 s ; le double pour annoncer).
-   Si personne ne prend, l'annonceur retente avec un autre prix (3 essais au plus).
-   Quand tout le monde a parlé, c'est « Stop ! » et l'animateur peut révéler.
+   Si personne ne prend, la parole passe au suivant. On peut aussi passer son tour.
+   Après le dernier tour de table, c'est « Stop ! » et l'animateur peut révéler.
    L'animateur peut aussi cliquer **« Joueur suivant »** pour aller plus vite.
 
 Pour un grand groupe, désactive « Je joue aussi » : tu obtiens l'écran animateur à projeter (sans carte).
@@ -90,12 +92,13 @@ Pour deux joueurs humains sur le même ordinateur, utilise une fenêtre privée 
 ```
 npm test
 ```
-Il simule un animateur et 5 joueurs, joue 2 tours et vérifie 101 points :
+Il simule un animateur et 5 joueurs, joue plusieurs tours et vérifie 129 points :
 aucune carte d'un autre joueur ni la somme n'est envoyée avant la révélation
-(chaque message reçu est inspecté), 3 deals au plus par annonce (ou moins, au choix),
-minuteur, 3 essais si personne ne prend, limite de position ±3,
-prix invalides refusés, calcul des gains, personnages, reconnexion. Il doit finir par
-`✅ 101 vérifications réussies.`
+(chaque message reçu est inspecté), tours de table dans le même ordre, plusieurs deals
+sur une même annonce, limite de contrats par tour, minuteur, prix invalides refusés,
+calcul des gains, Flash info (chaque effet), partie en durée avec clôture surprise,
+robots, personnages, reconnexion. Il doit finir par
+`✅ 129 vérifications réussies.`
 
 ---
 
@@ -232,8 +235,9 @@ Ce n'est normalement pas nécessaire.
 
 ## D. Vérifications avant de jouer avec un vrai groupe
 
-- [ ] `npm test` affiche `✅ 101 vérifications réussies.`
-- [ ] Une partie complète en mode test (`?demo=1`) avec ton téléphone + 4 robots : retourner sa carte, annoncer à son tour, Deal / Passe, limite ±3, Stop, révélation, débrief, export CSV.
+- [ ] `npm test` affiche `✅ 129 vérifications réussies.`
+- [ ] Une partie complète en mode test (`?demo=1`) avec ton téléphone + 4 robots : retourner sa carte, annoncer à son tour sur 3 tours de table, Deal (plusieurs fois) / J'ai fini / Passe, limite de contrats, Flash info (mode Agité), Stop, révélation, débrief, export CSV.
+- [ ] Une partie en durée (15 min) : l'alerte « 3 minutes » apparaît, puis la clôture tombe et le débrief s'affiche.
 - [ ] Le site en ligne s'ouvre en **HTTPS** sur un iPhone ET un Android, en Wi-Fi ET en 4G/5G.
 - [ ] Sur Render gratuit : site ouvert **10 minutes avant**, `/sante` répond.
 - [ ] Reconnexion : en pleine partie, passe un téléphone en mode avion 10 secondes puis reviens, et recharge la page : la carte, la position et les deals reviennent.
@@ -253,15 +257,19 @@ Ce n'est normalement pas nécessaire.
 
 - Paquet de 40 cartes (4 × 1 à 10), mélangé avec un générateur cryptographique, 1 carte par joueur sans remise, nouveau paquet à chaque tour.
 - Une offre d'achat et une offre de vente maximum par joueur : une nouvelle offre remplace l'ancienne du même côté. Achat < vente obligatoire.
-- « Deal ! » = 1 contrat. Une annonce peut recevoir 3 deals au plus (3 joueurs différents, 1 contrat chacun, achat et vente confondus) ; l'annonceur peut choisir 1 ou 2 à la place. Les premiers messages arrivés au serveur l'emportent, les suivants sont refusés.
+- Tour de table : ordre tiré au hasard à chaque tour, puis 3 tours de table dans le même ordre (4 si un Flash info tombe). L'annonce de chacun est gardée dans un historique visible de tous (prix successifs, contrats pris / offerts).
+- « Deal ! » = 1 contrat. L'annonceur propose 1 contrat par défaut, jusqu'à ce qu'il lui reste. Un même joueur peut toucher Deal plusieurs fois au même prix (filtre anti double appui de 0,3 s), puis « J'ai fini ». Les premiers messages arrivés au serveur l'emportent, les suivants sont refusés. L'annonce se ferme quand elle est complète, quand tout le monde a fini ou à la fin du minuteur.
 - Minuteur réglable par l'animateur (10, 15, 20 ou 30 s pour répondre, le double pour annoncer) : à zéro, ceux qui n'ont pas répondu passent ; un annonceur muet perd la parole.
-- Si une annonce ne reçoit aucun deal, l'annonceur retente avec un autre prix (3 essais en tout), ou passe son tour.
+- Si une annonce ne reçoit aucun deal, la parole passe au joueur suivant (pas de nouvel essai).
+- Limite de contrats par joueur et par tour : 6 par défaut (4, 6, 8, 10 ou 12 au choix de l'animateur ; conseil affiché : 6 pour 4-5 joueurs, 8 pour 6-9, 10 pour 10-15). Chaque deal compte 1 contrat pour l'acheteur ET pour le vendeur, sans compensation entre achats et ventes. À la limite, le bouton Deal est grisé et le joueur ne prend plus la parole.
+- Durée de la partie : 3, 5 ou 10 tours, ou 15 min, 30 min, 1 h. En durée, une alerte s'affiche 3 minutes avant la fin, puis la clôture tombe à un moment secret dans ces 3 minutes : la Corbeille du tour en cours est révélée et règle les contrats, puis débrief. Si aucun deal n'a eu lieu dans ce tour, il ne compte pas.
+- Flash info (extension) : Calme (aucune news), Agité (environ 1 tour sur 3), Tempête (environ 2 tours sur 3, news rares plus fréquentes). Une news au plus par tour, tirée au hasard, entre deux annonces, suivie d'une pause de lecture. Personnages inventés (Taureau, Ours, Faucon et Colombe de la banque centrale, deux grandes puissances). Effets : ± 10 à 25 % de la valeur moyenne, cartes impaires à 0, cartes paires × 1,5, Corbeille × 2 ou ÷ 2 (arrondi au-dessus), cartes impaires négatives, cartes paires × 2. L'effet exact reste secret jusqu'à la révélation, qui affiche « Cartes : … · news → … ».
 - Chaque joueur choisit un personnage (12 animaux) en entrant son pseudo ; les robots en reçoivent un au hasard. Quand une annonce atteint son nombre de deals, une pluie de billets traverse l'écran.
-- Position = achats − ventes, remise à 0 à chaque tour, bornée à [−3 ; +3] pour l'acheteur comme pour le vendeur. Les offres qui ne pourraient plus être honorées sont retirées automatiquement.
+- Position = achats − ventes, remise à 0 à chaque tour, affichée pour information seulement (aucune limite de position).
 - Gains : achat au prix P → Somme − P ; vente au prix P → P − Somme.
-- Prix : Trader du jour (meilleur total), Gestionnaire de risque (pire tour le moins mauvais), Teneur de marché (plus de deals). Ex-aequo : tous cités.
+- Prix : Trader du jour (meilleur total), Gestionnaire de risque (pire tour le moins mauvais), Teneur de marché (plus de deals). Ex-aequo : tous cités. Le débrief indique aussi les contrats utilisés, la limite atteinte et les news tombées.
 - Chrono : le serveur envoie l'heure de fin ; chaque téléphone corrige le décalage de sa propre horloge.
-- Sécurité : prix entiers de 1 à 200, pseudo ≤ 15 caractères sans HTML, limite de messages par seconde, en-têtes de sécurité HTTP, identifiant secret par joueur (localStorage) pour la reconnexion.
+- Sécurité : prix entiers de 1 à 9999, pseudo ≤ 15 caractères sans HTML, limite de messages par seconde, en-têtes de sécurité HTTP, identifiant secret par joueur (localStorage) pour la reconnexion.
 
 ## Crédits
 

@@ -123,24 +123,24 @@
           <h2><span class="num-regle">3.</span> Un tour de jeu</h2>
           <ol class="etapes">
             <li><strong>Distribution :</strong> ta carte arrive face cachée. Touche-la pour la retourner : tu ne vois que la tienne.</li>
-            <li><strong>Chacun parle à son tour</strong> (l’ordre est tiré au hasard) :
+            <li><strong>3 tours de table</strong>, dans un ordre tiré au hasard, <strong>le même pour les 3</strong> :
               <ul>
-                <li>quand c’est ton tour, tu annonces <strong class="bleu">« J’achète à X »</strong> et <strong class="rouge">« Je vends à Y »</strong> (ex. 78 – 84), et tu choisis combien de deals tu acceptes : <strong>1, 2 ou 3</strong> ;</li>
-                <li>chaque autre joueur répond une fois : <strong>Deal !</strong> sur ton achat ou ta vente (= 1 contrat), ou <strong>Passe</strong> ; quand le nombre de deals choisi est atteint, c’est trop tard pour les autres ;</li>
-                <li><strong>Minuteur :</strong> les autres ont 15 secondes pour répondre (réglable par l’animateur), toi le double pour annoncer. Qui n’a pas répondu à temps passe ;</li>
-                <li><strong>Personne n’a pris ton prix ?</strong> La parole te revient pour le changer : <strong>3 essais</strong> en tout. Tu peux aussi passer ton tour ;</li>
-                <li>ensuite, la parole passe au joueur suivant.</li>
+                <li>quand c’est ton tour, tu annonces <strong class="bleu">« J’achète à X »</strong> et <strong class="rouge">« Je vends à Y »</strong> (ex. 78 – 84), et tu choisis <strong>combien de contrats tu offres</strong> : 1 par défaut, jusqu’à ce qu’il te reste ;</li>
+                <li>les autres prennent ton prix : <strong>chaque « Deal ! » = 1 contrat</strong>. On peut appuyer plusieurs fois au même prix, tant qu’il reste des contrats. Puis <strong>« J’ai fini »</strong> (ou <strong>« Passe »</strong> si on ne prend rien) ;</li>
+                <li><strong>Minuteur :</strong> les autres ont 15 secondes pour répondre (réglable par l’animateur), toi le double pour annoncer ;</li>
+                <li>personne ne prend ? La parole passe au suivant : <strong>tu ajusteras ton prix au tour de table suivant</strong>, en lisant les annonces des autres (historique à l’écran). Tu peux aussi passer ton tour.</li>
               </ul>
             </li>
-            <li><strong>« Stop ! »</strong> quand tout le monde a annoncé une fois : plus aucun deal.</li>
-            <li><strong>Révélation :</strong> toutes les cartes se retournent, puis tombe la valeur exacte de la Corbeille.</li>
+            <li><strong>« Stop ! »</strong> après le 3e tour de table : plus aucun deal.</li>
+            <li><strong>Révélation :</strong> toutes les cartes se retournent, puis tombe la valeur exacte de la Corbeille. Au tour suivant, nouvel ordre de parole.</li>
           </ol>
         </div>
 
         <div class="panneau">
-          <h2><span class="num-regle">4.</span> La limite de position</h2>
-          <p>Position = nombre d’achats − nombre de ventes. Elle doit rester <strong>entre −3 et +3</strong> pendant un tour.</p>
-          <p>Un deal qui ferait dépasser la limite est refusé, pour l’acheteur comme pour le vendeur.</p>
+          <h2><span class="num-regle">4.</span> La limite de contrats (l’effet de levier)</h2>
+          <p>Chaque deal compte pour <strong>1 contrat</strong>, pour l’acheteur comme pour le vendeur, que tu répondes « Deal ! » ou que ce soit sur ta propre annonce. Les achats et les ventes ne se compensent pas.</p>
+          <p>Maximum <strong>6 contrats par joueur et par tour</strong> (réglable par l’animateur). Arrivé à la limite, tu ne peux plus rien prendre ni annoncer jusqu’au tour suivant.</p>
+          <p>La <strong>position</strong> (achats − ventes) est affichée pour information.</p>
         </div>
 
         <div class="panneau">
@@ -154,12 +154,20 @@
 
         <div class="panneau">
           <h2><span class="num-regle">6.</span> La partie et les prix</h2>
-          <p>3 tours par défaut (de 1 à 5), nouvelles cartes à chaque tour. Score final = somme des gains de tous les tours.</p>
+          <p>L’animateur choisit <strong>3, 5 ou 10 tours</strong>, ou une <strong>durée</strong> : 15 min, 30 min ou 1 h. Nouvelles cartes à chaque tour. Score final = somme des gains de tous les tours.</p>
+          <p class="encadre">Partie à durée : à 3 minutes de la fin, la <strong>cloche de clôture</strong> peut sonner à tout moment. Quand elle tombe, plus aucun deal : la Corbeille du tour en cours est révélée et règle tous les contrats.</p>
           <ul>
             <li><strong>Trader du jour</strong> : le meilleur total.</li>
             <li><strong>Gestionnaire de risque</strong> : celui dont le pire tour est le moins mauvais.</li>
             <li><strong>Teneur de marché</strong> : celui qui a conclu le plus de deals.</li>
           </ul>
+        </div>
+
+        <div class="panneau">
+          <h2><span class="num-regle">7.</span> Extension « Flash info »</h2>
+          <p>En mode <strong>Agité</strong> ou <strong>Tempête</strong>, une news peut tomber au hasard, <strong>entre deux annonces</strong> : tweet du Président Taureau, interview du Faucon de la Fed, discours de la Colombe, accord ou conflit entre les deux grandes puissances, krach…</p>
+          <p>Elle change la valeur de la Corbeille : <strong>+X ou −X</strong>, <strong>× 2</strong>, <strong>÷ 2</strong>, ou elle touche les cartes (<strong>paires</strong> ou <strong>impaires</strong>). Tu sais seulement si <strong>ta</strong> carte est paire : à toi de deviner pour les autres.</p>
+          <p>Quand une news tombe, ce tour se joue en <strong>4 tours de table</strong> au lieu de 3 : tout le monde peut réagir.</p>
         </div>
 
         <button class="btn btn-bleu btn-xl" type="button" data-retour>J’ai compris</button>
@@ -174,9 +182,11 @@
 
         <div class="panneau">
           <h2>Quand je crée une salle</h2>
-          <label for="par-tours">Nombre de tours</label>
+          <label for="par-tours">Durée de la partie</label>
           <select id="par-tours" class="champ"></select>
-          <p class="petit aide">L’animateur peut encore changer ce réglage dans la salle d’attente.</p>
+          <label for="par-news">Flash info</label>
+          <select id="par-news" class="champ"></select>
+          <p class="petit aide">L’animateur peut encore changer ces réglages dans la salle d’attente.</p>
         </div>
 
         <div class="panneau">
@@ -274,10 +284,15 @@
           <button id="btn-c-robot1" class="btn btn-contour" type="button">+1 robot</button>
           <button id="btn-c-robot4" class="btn btn-contour" type="button">+4 robots</button>
         </div>
-        <label for="sel-c-tours">Nombre de tours</label>
+        <label for="sel-c-tours">Durée de la partie</label>
         <select id="sel-c-tours" class="champ"></select>
         <label for="sel-c-delai">Temps pour répondre</label>
         <select id="sel-c-delai" class="champ"></select>
+        <label for="sel-c-contrats">Contrats par joueur et par tour</label>
+        <select id="sel-c-contrats" class="champ"></select>
+        <p id="att-conseil" class="petit aide conseil"></p>
+        <label for="sel-c-news">Flash info</label>
+        <select id="sel-c-news" class="champ"></select>
         <button id="btn-c-demarrer" class="btn btn-bleu btn-xl" type="button">Lancer la partie</button>
         <p id="att-min" class="petit aide"></p>
       </div>
@@ -298,6 +313,7 @@
         <div class="tours-points" aria-label="Avancement de la partie"><span class="sr-only">Tour <strong id="j-tour"></strong></span><span id="j-tours-points" aria-hidden="true"></span></div>
         <div id="j-chrono" class="chrono cache" title="Ordre de parole">—</div>
       </header>
+      <div id="j-chrono-partie" class="chrono-partie cache"></div>
       <div id="j-bandeau" class="bandeau"></div>
       <!-- Commandes de la partie, pour le créateur qui joue aussi -->
       <div id="j-chef" class="panneau commandes-chef cache">
@@ -340,6 +356,7 @@
           <div id="j-revelation" class="panneau revelation cache">
             <div class="petit-titre">La Corbeille valait…</div>
             <div id="j-somme" class="somme-geante">0</div>
+            <div id="j-somme-news" class="somme-news cache"></div>
             <div id="j-mon-gain" class="mon-gain"></div>
             <div id="j-gain-msg" class="gain-msg"></div>
             <ul id="j-detail-gains" class="detail-gains"></ul>
@@ -357,6 +374,9 @@
           <!-- L'ordre de parole : les avatars, celui qui parle en grand -->
           <div id="j-parleurs" class="parleurs cache" aria-label="Ordre de parole"></div>
 
+          <!-- Flash info du tour (rappel) -->
+          <div id="j-news" class="news-rappel cache" aria-live="polite"></div>
+
           <!-- L'annonce en cours : le cœur du tour -->
           <div id="j-annonce-cours" class="panneau annonce-cours cache">
             <div class="annonce-tete">
@@ -371,6 +391,7 @@
             <div id="j-minuteur" class="minuteur cache" role="timer"><div class="minuteur-barre"><i></i></div><span class="minuteur-sec"></span></div>
             <p id="j-ordre" class="ordre-parole"></p>
             <p id="j-annonce-vide" class="annonce-vide cache"></p>
+            <p id="j-annonce-avant" class="annonce-avant cache"></p>
             <div id="j-annonce-prix" class="annonce-prix">
               <div>
                 <h3 class="bleu">Il achète à</h3>
@@ -390,22 +411,18 @@
             <div id="j-minuteur-offre" class="minuteur cache" role="timer"><div class="minuteur-barre"><i></i></div><span class="minuteur-sec"></span></div>
             <div class="ligne-annonce">
               <label for="in-achat" class="bleu">J’achète à</label>
-              <input id="in-achat" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="Prix">
+              <input id="in-achat" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="Prix">
             </div>
             <div class="ligne-annonce">
               <label for="in-vente" class="rouge">Je vends à</label>
-              <input id="in-vente" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="Prix">
+              <input id="in-vente" class="champ champ-prix" type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="Prix">
             </div>
             <div class="ligne-annonce">
-              <span class="label-max">Deals max</span>
-              <div id="j-max" class="segments" role="radiogroup" aria-label="Nombre de deals maximum sur ton annonce">
-                <button type="button" role="radio" data-max="1">1</button>
-                <button type="button" role="radio" data-max="2">2</button>
-                <button type="button" role="radio" data-max="3">3</button>
-              </div>
+              <span class="label-max">Contrats offerts</span>
+              <div id="j-max" class="segments segments-contrats" role="radiogroup" aria-label="Nombre de contrats offerts sur ton annonce"></div>
             </div>
             <button id="btn-deux" class="btn btn-noir btn-xl" type="button">Annoncer mes prix</button>
-            <button id="btn-renoncer" class="btn btn-contour btn-large cache" type="button">Je passe mon tour</button>
+            <button id="btn-renoncer" class="btn btn-contour btn-large cache" type="button">Je passe mon tour (pour ce tour de table)</button>
             <p id="j-offre-aide" class="petit aide"></p>
           </div>
 
@@ -422,8 +439,8 @@
             <div class="infos-carte">
               <div class="petit" id="j-carte-titre">Ta carte (secrète)</div>
               <ul class="mini-stats">
-                <li><span class="petit">Position <span id="j-position-max">/ max 3</span></span><strong id="j-position">0</strong></li>
-                <li><span class="petit">Deals ce tour</span><strong id="j-nbdeals">0</strong></li>
+                <li><span class="petit">Contrats ce tour</span><strong id="j-nbdeals">0</strong></li>
+                <li><span class="petit">Position (info)</span><strong id="j-position">0</strong></li>
                 <li><span class="petit">Gains cumulés</span><strong id="j-gains">0</strong></li>
               </ul>
             </div>
@@ -431,6 +448,11 @@
         </div>
 
         <div class="colonne">
+          <div id="j-annonces-panneau" class="panneau cache">
+            <h2>Annonces de ce tour</h2>
+            <ul id="j-annonces" class="historique-annonces"></ul>
+            <p class="petit aide">Achat – vente, puis contrats pris / offerts. Lis l’évolution des prix de chacun.</p>
+          </div>
           <div id="j-feuille-panneau" class="panneau">
             <h2>Ma feuille de score</h2>
             <div id="j-gains-tours" class="gains-tours"></div>
@@ -455,6 +477,7 @@
         <div><span class="petit">Joueurs</span> <strong id="a-nb-entete">0</strong></div>
         <div id="a-badge-demo" class="badge cache">MODE TEST</div>
       </header>
+      <div id="a-chrono-partie" class="chrono-partie cache"></div>
 
       <!-- Salle d'attente -->
       <button id="btn-fermer-salle" class="btn btn-retour" type="button">← Retour (fermer la salle)</button>
@@ -474,10 +497,15 @@
           </div>
           <h2>Réglages</h2>
           <div class="reglages">
-            <label for="sel-tours">Nombre de tours</label>
+            <label for="sel-tours">Durée de la partie</label>
             <select id="sel-tours" class="champ"></select>
             <label for="sel-delai">Temps pour répondre</label>
             <select id="sel-delai" class="champ"></select>
+            <label for="sel-contrats">Contrats par joueur et par tour</label>
+            <select id="sel-contrats" class="champ"></select>
+            <p id="a-conseil" class="petit aide conseil"></p>
+            <label for="sel-news">Flash info</label>
+            <select id="sel-news" class="champ"></select>
           </div>
           <button id="btn-demarrer" class="btn btn-bleu btn-xl" type="button">Lancer la partie</button>
           <p id="a-min" class="petit aide"></p>
@@ -489,6 +517,7 @@
         <div id="a-revelation" class="panneau revelation cache">
           <div class="petit-titre">Tour <span id="a-rev-tour"></span> — la Corbeille valait…</div>
           <div id="a-somme" class="somme-geante">0</div>
+          <div id="a-somme-news" class="somme-news cache"></div>
           <div id="a-cartes" class="cartes-grille"></div>
           <h3>Gains du tour</h3>
           <ul id="a-gains" class="gains-liste"></ul>
@@ -502,6 +531,7 @@
         <div class="grille-anim">
           <div class="panneau centre">
             <div id="a-tour" class="petit-titre"></div>
+            <div id="a-news" class="news-rappel cache" aria-live="polite"></div>
             <div id="a-avatar" class="avatar avatar-geant cache"></div>
             <div class="petit">Au tour de</div>
             <div id="a-chrono" class="chrono-geant nom-parole">—</div>
@@ -528,6 +558,10 @@
             <ul id="a-tableau" class="tableau"></ul>
             <h2>Annonce en cours</h2>
             <ul id="a-offres" class="offres-anim"></ul>
+            <div id="a-annonces-panneau" class="cache">
+              <h2>Annonces de ce tour</h2>
+              <ul id="a-annonces" class="historique-annonces"></ul>
+            </div>
           </div>
         </div>
 
@@ -535,7 +569,7 @@
           <h2>Joueurs</h2>
           <div class="table-defile">
             <table class="table">
-              <thead><tr><th>Joueur</th><th>État</th><th>Position</th><th>Deals</th><th>Gains cumulés</th><th></th></tr></thead>
+              <thead><tr><th>Joueur</th><th>État</th><th>Position</th><th>Contrats (tour)</th><th>Gains cumulés</th><th></th></tr></thead>
               <tbody id="a-joueurs"></tbody>
             </table>
           </div>

@@ -265,7 +265,27 @@
 
   // Paramètres de l'accueil, gardés sur l'appareil.
   const CLE_PARAMETRES = 'corbeille-parametres-v1';
-  const PARAMETRES_DEFAUT = { tours: 3, vibration: true, demo: false, sombre: false };
+  const PARAMETRES_DEFAUT = { partie: 't3', news: 'calme', vibration: true, demo: false, sombre: false };
+  // Libellés des réglages de partie (les valeurs sont vérifiées par le serveur).
+  const LIB_PARTIE = { t3: '3 tours', t5: '5 tours', t10: '10 tours', d15: '15 minutes', d30: '30 minutes', d60: '1 heure' };
+  const LIB_NEWS = { calme: 'Calme (sans news)', agite: 'Agité (Flash info)', tempete: 'Tempête (beaucoup de news)' };
+  const CHOIX_CONTRATS = [4, 6, 8, 10, 12];
+  /** Remplit une liste déroulante : [[valeur, libellé], …] */
+  function remplirChoix(select, choix) {
+    vider(select);
+    for (const [v, lib] of choix) {
+      const o = el('option', null, lib);
+      o.value = String(v);
+      select.appendChild(o);
+    }
+  }
+  const choixPartie = () => Object.entries(LIB_PARTIE);
+  const choixNews = () => Object.entries(LIB_NEWS);
+  const choixContrats = () => CHOIX_CONTRATS.map((n) => [n, n + ' contrats' + (n === 6 ? ' (par défaut)' : '')]);
+  /** « 2 / 5 » pour une partie en 5 tours, « 2 » pour une partie à durée. */
+  const fmtTour = (e) => (e.nbTours ? `${e.tour} / ${e.nbTours}` : String(e.tour));
+  /** Plus de tour après celui-ci ? (dernier tour prévu, ou marché clôturé par le couperet) */
+  const dernierTour = (e) => (e.nbTours ? e.tour >= e.nbTours : !!(e.chrono && e.chrono.cloturee));
   function lireParametres() {
     try { return Object.assign({}, PARAMETRES_DEFAUT, JSON.parse(localStorage.getItem(CLE_PARAMETRES)) || {}); }
     catch (e) { return Object.assign({}, PARAMETRES_DEFAUT); }
@@ -404,6 +424,7 @@
 
   socket.on('etat', (e) => {
     etat = e;
+    if (e.chrono) chronoRecu = { t: Date.now(), reste: e.chrono.resteAvantZone };
     const p = e.parole;
     finEtape = p && p.reste !== null && p.reste !== undefined ? Date.now() + p.reste : 0;
     dureeEtape = p && p.duree ? p.duree : 0;
@@ -452,13 +473,31 @@
       }
       return stop();
     }
+    if (a.type === 'news' && a.news) {
+      // Flash info : la news s'affiche en grand chez tout le monde, puis reste rappelée à l'écran.
+      vibrer([120, 60, 120, 60, 240]);
+      document.querySelectorAll('.argent').forEach((z) => z.remove());
+      return annonceRiche('Flash info' + (a.news.rare ? ' · rare' : ''), a.news.titre, a.news.effet, 'news ' + a.news.perso, 5500);
+    }
+    if (a.type === 'couperet') {
+      document.querySelectorAll('.argent').forEach((z) => z.remove());
+      vibrer([200, 80, 200, 80, 400]);
+      return annonceRiche('Cloche de clôture', 'CLÔTURE', 'Le marché ferme : plus aucun deal', 'stop', 2600);
+    }
+    if (a.type === 'zone') {
+      vibrer([150, 80, 150]);
+      return annonceRiche('Attention', '3 min', 'Clôture du marché à tout moment…', 'tour', 2600);
+    }
+    if (a.type === 'table') {
+      vibrer(40);
+      return annonceRiche('Tour de table', `${a.table} / ${a.tables}`, 'Ajuste tes prix !', 'tour', 1500);
+    }
     if (a.type === 'alerte') vibrer(250);
     annonce(a.texte, a.type);
   });
 
   socket.on('atoi', (d) => {
     vibrer([200, 80, 200]); // le bandeau et le cadre vert disent déjà « c'est à toi »
-    if (d && d.essai > 1) tampon('ESSAI ' + d.essai + '/3', 'Personne n’a pris : change ton prix', 'passe');
   });
 
   socket.on('mondeal', (d) => {
@@ -622,7 +661,7 @@
     const joue = $('in-joue').checked;
     const nom = $('in-nom-chef').value.trim();
     if (joue && !nom) return toast('Choisis un pseudo.', 'erreur');
-    socket.emit('creer', { demo: modeTest(), tours: parametres.tours, joue, nom, avatar: monAvatar }, (rep) => {
+    socket.emit('creer', { demo: modeTest(), partie: parametres.partie, news: parametres.news, joue, nom, avatar: monAvatar }, (rep) => {
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
       if (rep.role === 'joueur') {
         try { localStorage.setItem(CLE_PSEUDO, nom); } catch (err) { /* navigation privée */ }
@@ -646,13 +685,11 @@
   // --- Règles et Paramètres (accueil) ---
   $('btn-regles').addEventListener('click', () => afficher('v-regles'));
 
-  for (let t = 1; t <= 5; t++) {
-    const o = el('option', null, t + (t === 1 ? ' tour' : ' tours'));
-    o.value = String(t);
-    $('par-tours').appendChild(o);
-  }
+  remplirChoix($('par-tours'), choixPartie());
+  remplirChoix($('par-news'), choixNews());
   $('btn-parametres').addEventListener('click', () => {
-    $('par-tours').value = String(parametres.tours);
+    $('par-tours').value = LIB_PARTIE[parametres.partie] ? parametres.partie : 't3';
+    $('par-news').value = LIB_NEWS[parametres.news] ? parametres.news : 'calme';
     $('par-vibration').checked = parametres.vibration;
     $('par-demo').checked = parametres.demo;
     $('par-sombre').checked = parametres.sombre === true;
@@ -660,7 +697,8 @@
   });
   $('btn-enregistrer-parametres').addEventListener('click', () => {
     parametres = {
-      tours: Number($('par-tours').value),
+      partie: $('par-tours').value,
+      news: $('par-news').value,
       vibration: $('par-vibration').checked,
       demo: $('par-demo').checked,
       sombre: $('par-sombre').checked,
@@ -797,33 +835,48 @@
   function annoncerPrix() {
     const a = $('in-achat').disabled ? null : String($('in-achat').value).trim();
     const v = $('in-vente').disabled ? null : String($('in-vente').value).trim();
-    const valide = (x) => /^\d{1,3}$/.test(x) && Number(x) >= 1 && Number(x) <= 200;
-    if (a !== null && !valide(a)) return toast("Prix d'achat : un nombre entier de 1 à 200.", 'erreur');
-    if (v !== null && !valide(v)) return toast('Prix de vente : un nombre entier de 1 à 200.', 'erreur');
+    const valide = (x) => /^\d{1,4}$/.test(x) && Number(x) >= 1;
+    if (a !== null && !valide(a)) return toast("Prix d'achat : un nombre entier, 1 au minimum.", 'erreur');
+    if (v !== null && !valide(v)) return toast('Prix de vente : un nombre entier, 1 au minimum.', 'erreur');
     if (a !== null && v !== null && Number(a) >= Number(v)) return toast("Ton prix d'achat doit être plus bas que ton prix de vente.", 'erreur');
     socket.emit('offre', { achat: a, vente: v, max: maxChoisi }, (rep) => {
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
-      $('in-achat').value = '';
-      $('in-vente').value = '';
       vibrer(30); // l'annonce s'affiche en grand dans « Annonce en cours »
     });
   }
   $('btn-deux').addEventListener('click', annoncerPrix);
-  // Nombre de deals que l'annonceur accepte (1, 2 ou 3)
-  let maxChoisi = 3;
+  // Contrats offerts sur l'annonce : 1 par défaut, jusqu'à ce qu'il reste au joueur (son effet de levier).
+  let maxChoisi = 1;
   let derniereSaisie = '';
-  function majMax() {
-    document.querySelectorAll('#j-max button').forEach((b) => {
-      const actif = Number(b.dataset.max) === maxChoisi;
+  /** Boutons 1 … limite ; ceux au-delà des contrats restants sont grisés. */
+  function construireMax(lim, restants) {
+    const box = $('j-max');
+    if (box.dataset.lim !== String(lim)) {
+      box.dataset.lim = String(lim);
+      vider(box);
+      for (let k = 1; k <= lim; k++) {
+        const b = el('button', null, String(k));
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.dataset.max = String(k);
+        box.appendChild(b);
+      }
+    }
+    if (maxChoisi > restants) maxChoisi = Math.max(1, restants);
+    box.querySelectorAll('button').forEach((b) => {
+      const k = Number(b.dataset.max);
+      const actif = k === maxChoisi;
+      b.disabled = k > restants;
       b.classList.toggle('actif', actif);
       b.setAttribute('aria-checked', actif ? 'true' : 'false');
     });
   }
-  document.querySelectorAll('#j-max button').forEach((b) => b.addEventListener('click', () => {
+  $('j-max').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-max]');
+    if (!b || b.disabled) return;
     maxChoisi = Number(b.dataset.max);
-    majMax();
-  }));
-  majMax();
+    if (etat && etat.moi) construireMax(etat.contrats, Math.max(0, etat.contrats - etat.moi.dealsTour));
+  });
   $('btn-renoncer').addEventListener('click', () => {
     $('btn-renoncer').disabled = true;
     socket.emit('renoncer', {}, (rep) => {
@@ -833,11 +886,12 @@
     });
   });
   $('btn-passer').addEventListener('click', () => {
+    const fini = $('btn-passer').textContent !== 'Passe (je ne prends rien)'; // « J'ai fini »
     $('btn-passer').disabled = true;
     socket.emit('passer', {}, (rep) => {
       $('btn-passer').disabled = false;
       if (!rep || !rep.ok) return toast((rep && rep.erreur) || 'Erreur', 'erreur');
-      tampon('PASSE', 'Tu ne prends rien', 'passe');
+      if (!fini) tampon('PASSE', 'Tu ne prends rien', 'passe');
       vibrer(30);
     });
   });
@@ -847,6 +901,11 @@
     const b = e.target.closest('button[data-accepter], button[data-annuler], button[data-exclure]');
     if (!b || b.disabled) return;
     if (b.dataset.accepter) {
+      // Filtre anti-double appui : un 2e appui moins de 0,3 s après le précédent est ignoré
+      // (un vrai 2e « Deal ! » pour un 2e contrat reste possible juste après).
+      const maintenant = Date.now();
+      if (maintenant - (Number(b.dataset.dernierAppui) || 0) < 300) return;
+      b.dataset.dernierAppui = String(maintenant);
       b.disabled = true;
       b.dataset.attente = '1';
       socket.emit('accepter', { offreId: b.dataset.accepter }, (rep) => {
@@ -880,7 +939,7 @@
   $('btn-reveler').addEventListener('click', () => actionAnimateur('reveler'));
   $('btn-suivant').addEventListener('click', () => actionAnimateur('tourSuivant'));
   $('btn-terminer').addEventListener('click', () => {
-    const dernier = etat && etat.tour >= etat.nbTours;
+    const dernier = etat && dernierTour(etat);
     actionAnimateur('terminer', {}, dernier ? null : 'Terminer la partie maintenant (avant le dernier tour) ?');
   });
   $('btn-robot1').addEventListener('click', () => actionAnimateur('robots', { n: 1 }));
@@ -894,10 +953,18 @@
   $('btn-c-reveler').addEventListener('click', () => actionAnimateur('reveler'));
   $('btn-c-tour-suivant').addEventListener('click', () => actionAnimateur('tourSuivant'));
   $('btn-c-terminer').addEventListener('click', () => {
-    const dernier = etat && etat.tour >= etat.nbTours;
+    const dernier = etat && dernierTour(etat);
     actionAnimateur('terminer', {}, dernier ? null : 'Terminer la partie maintenant (avant le dernier tour) ?');
   });
-  $('sel-c-tours').addEventListener('change', () => actionAnimateur('reglages', { tours: Number($('sel-c-tours').value) }));
+  // Réglages de la salle d'attente (écran animateur et créateur qui joue) : mêmes listes, mêmes messages.
+  for (const pre of ['sel-', 'sel-c-']) {
+    remplirChoix($(pre + 'tours'), choixPartie());
+    remplirChoix($(pre + 'contrats'), choixContrats());
+    remplirChoix($(pre + 'news'), choixNews());
+    $(pre + 'tours').addEventListener('change', (ev) => actionAnimateur('reglages', { partie: ev.target.value }));
+    $(pre + 'contrats').addEventListener('change', (ev) => actionAnimateur('reglages', { contrats: Number(ev.target.value) }));
+    $(pre + 'news').addEventListener('change', (ev) => actionAnimateur('reglages', { news: ev.target.value }));
+  }
   for (const s of [10, 15, 20, 30]) {
     const o = el('option', null, s + ' secondes' + (s === 15 ? ' (conseillé)' : ''));
     o.value = String(s);
@@ -908,16 +975,6 @@
   $('sel-c-delai').addEventListener('change', () => actionAnimateur('reglages', { delai: Number($('sel-c-delai').value) }));
   $('btn-robot4').addEventListener('click', () => actionAnimateur('robots', { n: 4 }));
 
-  for (let t = 1; t <= 5; t++) {
-    const o = el('option', null, t + (t === 1 ? ' tour' : ' tours'));
-    o.value = String(t);
-    $('sel-tours').appendChild(o);
-    $('sel-c-tours').appendChild(o.cloneNode(true));
-  }
-  function envoyerReglages() {
-    actionAnimateur('reglages', { tours: Number($('sel-tours').value) });
-  }
-  $('sel-tours').addEventListener('change', envoyerReglages);
 
   // --- Débrief ---
   $('btn-regle').addEventListener('click', () => {
@@ -937,7 +994,7 @@
       const k = etat.code + '-annonce-tour-' + etat.tour;
       if (!animations.has(k)) {
         animations.add(k);
-        annonceRiche('Tour', `${etat.tour} / ${etat.nbTours}`, 'Nouvelles cartes !', 'tour', 2000);
+        annonceRiche('Tour', fmtTour(etat), 'Nouvelles cartes !', 'tour', 2000);
       }
     }
     document.querySelectorAll('.code-salle').forEach((n) => { n.textContent = etat.code; });
@@ -1261,8 +1318,23 @@
       void elSomme.offsetWidth;
       elSomme.classList.add('tombe');
       if (elSomme.id === 'a-somme') $('a-gains').classList.remove('cache');
+      if (elSomme.id === 'a-somme') poserDetailNews($('a-somme-news'), h, false);
       vibrer([90, 40, 160]);
     }, decal + (reduit ? 0 : finCartes + SUSPENSE));
+  }
+
+  /** Les réglages de la salle d'attente suivent l'état du serveur, avec le conseil de contrats. */
+  function majReglagesLobby(pre, elConseil, nbJoueurs) {
+    const e = etat;
+    const poser = (id, v) => { if (document.activeElement !== $(id)) $(id).value = String(v); };
+    poser(pre + 'tours', e.partie);
+    poser(pre + 'delai', e.delai);
+    poser(pre + 'contrats', e.contrats);
+    poser(pre + 'news', e.modeNews);
+    const c = e.conseilContrats;
+    elConseil.textContent = c === e.contrats
+      ? `Conseil pour ${nbJoueurs} joueur${nbJoueurs > 1 ? 's' : ''} : ${c} contrats. C’est le réglage actuel.`
+      : `Conseil pour ${nbJoueurs} joueur${nbJoueurs > 1 ? 's' : ''} : ${c} contrats par joueur et par tour (à toi de voir).`;
   }
 
   // ---------- Salle d'attente (joueur) ----------
@@ -1280,13 +1352,12 @@
     if (chef) {
       chargerLien(etat.code);
       $('att-demo').classList.toggle('cache', !etat.demo);
-      if (document.activeElement !== $('sel-c-tours')) $('sel-c-tours').value = String(etat.nbTours);
-      if (document.activeElement !== $('sel-c-delai')) $('sel-c-delai').value = String(etat.delai);
+      majReglagesLobby('sel-c-', $('att-conseil'), actifs.length);
       const manque = etat.minJoueurs - actifs.length;
       $('btn-c-demarrer').disabled = manque > 0;
       $('att-min').textContent = manque > 0
         ? `Il faut au moins ${etat.minJoueurs} joueurs, toi compris (encore ${manque}).${etat.demo ? ' Ajoute des robots ci-dessus.' : ''}`
-        : `Prêt : ${actifs.length} joueurs, ${etat.nbTours} tour${etat.nbTours > 1 ? 's' : ''}.`;
+        : `Prêt : ${actifs.length} joueurs, ${LIB_PARTIE[etat.partie]}.`;
     }
   }
 
@@ -1294,16 +1365,18 @@
   function rendreJoueur() {
     const e = etat;
     const moi = e.moi;
-    const L = e.limite;
-    const n = e.nbJoueursTour;
-    $('j-tour').textContent = e.tour + ' / ' + e.nbTours;
-    // Les tours en petits traits : faits, en cours, à venir
+    const lim = e.contrats;
+    $('j-tour').textContent = fmtTour(e);
+    // Les tours en petits traits : faits, en cours, à venir (partie à durée : seulement le n° du tour)
     const tp = $('j-tours-points');
-    if (tp.dataset.cle !== e.tour + '/' + e.nbTours) {
-      tp.dataset.cle = e.tour + '/' + e.nbTours;
+    const cleTp = e.tour + '/' + (e.nbTours || '∞');
+    if (tp.dataset.cle !== cleTp) {
+      tp.dataset.cle = cleTp;
       vider(tp);
-      for (let k = 1; k <= e.nbTours; k++) tp.appendChild(el('i', k < e.tour ? 'fait' : k === e.tour ? 'ici' : ''));
+      if (e.nbTours) for (let k = 1; k <= e.nbTours; k++) tp.appendChild(el('i', k < e.tour ? 'fait' : k === e.tour ? 'ici' : ''));
+      else tp.appendChild(el('b', 'tour-num', 'Tour ' + e.tour));
     }
+    majChronoPartie();
     // Avant le tour et au STOP, un écran dédié porte le bouton du meneur.
     const ecranDedie = moi.participe && (e.phase === 'distribution' || e.phase === 'stop');
     // Commandes de la partie (créateur qui joue aussi)
@@ -1314,17 +1387,24 @@
       voir('btn-c-suivant-joueur', e.phase === 'trading');
       voir('btn-c-arreter', e.phase === 'trading');
       voir('btn-c-reveler', e.phase === 'stop');
-      voir('btn-c-tour-suivant', e.phase === 'revelation' && e.tour < e.nbTours);
+      voir('btn-c-tour-suivant', e.phase === 'revelation' && !dernierTour(e));
       voir('btn-c-terminer', e.phase === 'revelation');
-      $('btn-c-terminer').textContent = e.tour >= e.nbTours ? 'Voir le débrief' : 'Terminer la partie';
+      $('btn-c-terminer').textContent = dernierTour(e) ? 'Voir le débrief' : 'Terminer la partie';
       const visibles = [...$('j-chef').querySelectorAll('.boutons-chef .btn')].filter((b) => !b.classList.contains('cache'));
       visibles.forEach((b) => b.classList.toggle('seul', visibles.length === 1));
     }
     // Qui a la parole ?
     const p = e.parole;
+    const enNews = !!(p && p.etape === 'news');
     const aMoi = !!(p && p.id === moi.id);
-    const peutRepondre = !!(p && p.etape === 'reponses' && !aMoi && moi.participe && !p.repondus.includes(moi.id));
-    $('j-chrono').textContent = p ? `${p.index + 1} / ${p.total}` : '—';
+    const mesContrats = moi.dealsTour;
+    const restants = Math.max(0, lim - mesContrats);
+    const peutRepondre = !!(p && p.etape === 'reponses' && !aMoi && moi.participe && restants > 0 && !p.repondus.includes(moi.id));
+    // Contrats déjà pris sur l'annonce en cours (pour « J'ai fini » au lieu de « Passe »)
+    const debutAnnonce = e.offres.length ? Math.min(...e.offres.map((o) => o.t)) : Infinity;
+    const prisIci = p && p.etape === 'reponses'
+      ? e.mesDeals.filter((d) => d.tour === e.tour && d.t >= debutAnnonce && d.contrepartie === p.nom).length : 0;
+    $('j-chrono').textContent = p && !enNews ? `Table ${p.table}/${p.tables}` : enNews ? 'News' : '—';
     $('j-chrono').classList.toggle('urgent', aMoi || peutRepondre);
     $('j-chrono').classList.toggle('cache', !(e.phase === 'trading' && p));
     afficherOrdre($('j-ordre'), p, moi.id);
@@ -1337,14 +1417,17 @@
     if (!moi.participe) { texte = 'Tu ne participes pas à ce tour.'; classe = 'ferme'; }
     else if (e.phase === 'distribution') texte = 'Nouvelle carte ! Touche-la pour la voir. Le tour va bientôt commencer.';
     else if (e.phase === 'trading' && p) {
-      if (aMoi && p.etape === 'annonce' && p.essai > 1) { texte = `Personne n’a pris ! Essai ${p.essai}/${p.essaisMax} : change ton prix, ou passe ton tour.`; classe = 'alerte'; }
-      else if (aMoi && p.etape === 'annonce') { texte = 'C’est à toi ! Annonce ton prix d’achat et ton prix de vente.'; classe = 'alerte'; }
+      if (enNews) { texte = 'Flash info ! Lis la news : la parole reprend dans un instant.'; classe = 'alerte'; }
+      else if (aMoi && p.etape === 'annonce') { texte = `C’est à toi ! Annonce ton prix d’achat et ton prix de vente (tour de table ${p.table}/${p.tables}).`; classe = 'alerte'; }
       else if (aMoi) { texte = 'Les autres répondent à ton annonce…'; classe = 'ouvert'; }
+      else if (restants <= 0) { texte = `Tu as utilisé tes ${lim} contrats : tu regardes la fin du tour.`; classe = 'ferme'; }
       else if (p.etape === 'annonce') { texte = `Au tour de ${p.nom} d’annoncer ses prix…`; classe = 'ouvert'; }
-      else if (peutRepondre) { texte = `${p.nom} a annoncé : Deal ou Passe ?`; classe = 'alerte'; }
-      else { texte = 'Réponse envoyée. On attend les autres joueurs…'; classe = 'ouvert'; }
-    } else if (e.phase === 'stop') { texte = 'Stop ! Tout le monde a parlé. Attends la révélation…'; classe = 'ferme'; }
-    else if (e.phase === 'revelation') { texte = e.tour < e.nbTours ? 'Révélation ! Prochain tour dans un instant.' : 'Révélation du dernier tour !'; classe = 'alerte'; }
+      else if (peutRepondre) {
+        texte = prisIci ? `Tu as pris ${prisIci} contrat${prisIci > 1 ? 's' : ''} : encore Deal, ou « J’ai fini » ?` : `${p.nom} a annoncé : Deal ou Passe ?`;
+        classe = 'alerte';
+      } else { texte = 'Réponse envoyée. On attend les autres joueurs…'; classe = 'ouvert'; }
+    } else if (e.phase === 'stop') { texte = 'Stop ! Les tours de table sont terminés. Attends la révélation…'; classe = 'ferme'; }
+    else if (e.phase === 'revelation') { texte = dernierTour(e) ? 'Révélation du dernier tour !' : 'Révélation ! Prochain tour dans un instant.'; classe = 'alerte'; }
     b.textContent = texte;
     b.className = 'bandeau ' + classe + (ecranDedie ? ' cache' : '');
 
@@ -1389,55 +1472,53 @@
     // Au STOP, la carte est dans les pastilles : la grande zone est rangée.
     $('j-zone-carte').classList.toggle('cache', e.phase === 'stop' && moi.participe);
 
-    // Position, deals, gains
-    const pos = moi.position;
-    const elPos = $('j-position');
-    elPos.textContent = fmtSigne(pos);
-    elPos.classList.toggle('limite', Math.abs(pos) >= L);
-    $('j-position-max').textContent = Math.abs(pos) >= L ? 'limite atteinte !' : '/ max ' + L;
+    // Contrats, position (pour information), gains
+    const elC = $('j-nbdeals');
+    elC.textContent = `${mesContrats}/${lim}`;
+    elC.classList.toggle('limite', mesContrats >= lim);
+    $('j-position').textContent = fmtSigne(moi.position);
     const mesDealsTour = e.mesDeals.filter((d) => d.tour === e.tour);
-    $('j-nbdeals').textContent = mesDealsTour.length;
     const total = e.mesGains.reduce((s, g) => s + (g || 0), 0);
     const elGains = $('j-gains');
     elGains.textContent = fmtSigne(total);
     elGains.className = classeSigne(total);
 
+    // Flash info du tour (rappel permanent)
+    rendreNews($('j-news'), e.phase === 'trading' || e.phase === 'stop' ? e.news : null);
+
     // Zone d'offre
     const monTour = aMoi && p.etape === 'annonce';
     $('j-zone-offre').classList.toggle('actif', monTour);
     $('j-zone-offre').classList.toggle('cache', !monTour);
-    $('in-achat').disabled = !monTour || pos >= L;
-    $('in-vente').disabled = !monTour || pos <= -L;
+    $('in-achat').disabled = !monTour;
+    $('in-vente').disabled = !monTour;
     $('btn-deux').disabled = !monTour;
-    const essai = p && p.essai > 1 ? p.essai : 0;
-    $('j-essai-offre').classList.toggle('cache', !(monTour && essai));
-    $('j-essai-offre').textContent = essai ? `Essai ${essai}/${p.essaisMax}` : '';
-    $('btn-renoncer').classList.toggle('cache', !(monTour && essai));
-    $('btn-deux').textContent = monTour && essai ? 'Annoncer mon nouveau prix' : 'Annoncer mes prix';
-    // Nouvel essai : on remet les anciens prix, à corriger. Nouvelle annonce : 3 deals par défaut.
-    const cleSaisie = monTour ? `${e.code}:${e.tour}:${p.index}:${p.essai}` : '';
+    $('j-essai-offre').classList.toggle('cache', !monTour);
+    $('j-essai-offre').textContent = monTour ? `Tour de table ${p.table}/${p.tables}` : '';
+    $('btn-renoncer').classList.toggle('cache', !monTour);
+    // Ma dernière annonce de ce tour : je la retrouve dans les cases, à ajuster.
+    const mesAnnonces = e.annonces.filter((a) => a.joueurId === moi.id);
+    const derniere = mesAnnonces[mesAnnonces.length - 1] || null;
+    const cleSaisie = monTour ? `${e.code}:${e.tour}:${p.table}:${p.index}` : '';
     if (cleSaisie && cleSaisie !== derniereSaisie) {
       derniereSaisie = cleSaisie;
-      const pr = essai ? p.precedent : null;
-      $('in-achat').value = pr && pr.achat !== null && !$('in-achat').disabled ? pr.achat : '';
-      $('in-vente').value = pr && pr.vente !== null && !$('in-vente').disabled ? pr.vente : '';
-      maxChoisi = pr && pr.max ? pr.max : 3;
-      majMax();
+      $('in-achat').value = derniere ? derniere.achat : '';
+      $('in-vente').value = derniere ? derniere.vente : '';
+      maxChoisi = 1; // 1 contrat par défaut, à chaque annonce
     }
+    construireMax(lim, restants);
     let aide = '';
     if (e.phase === 'distribution') aide = moi.chef ? 'Regarde ta carte, puis appuie sur « Lancer le tour » en haut.' : 'Le tour commence quand l’animateur le lance.';
     else if (e.phase !== 'trading') aide = 'Le tour est terminé.';
-    else if (!monTour) aide = aMoi ? 'Annonce envoyée.' : `Tu annonceras quand ce sera ton tour (${p ? p.nom : '?'} parle).`;
-    else if (essai) aide = 'Rapproche tes prix (achète plus cher, vends moins cher) pour trouver preneur.';
-    else if (pos >= L) aide = `Position +${L} : limite atteinte, annonce seulement un prix de vente.`;
-    else if (pos <= -L) aide = `Position −${L} : limite atteinte, annonce seulement un prix d’achat.`;
-    else aide = 'Les autres joueurs pourront te vendre à ton prix d’achat ou t’acheter à ton prix de vente.';
+    else if (!monTour) aide = aMoi ? 'Annonce envoyée.' : `Tu annonceras quand ce sera ton tour (${p && p.nom ? p.nom : '?'} parle).`;
+    else if (derniere) aide = `Tu étais à ${derniere.achat} – ${derniere.vente} (tour de table ${derniere.table}). Il te reste ${restants} contrat${restants > 1 ? 's' : ''} sur ${lim}.`;
+    else aide = `Les autres pourront te vendre à ton prix d’achat ou t’acheter à ton prix de vente. Il te reste ${restants} contrat${restants > 1 ? 's' : ''} sur ${lim}.`;
     $('j-offre-aide').textContent = aide;
 
-    // Carnet d'offres
+    // L'annonce en cours
     const bids = e.offres.filter((o) => o.cote === 'achat').sort((a, c) => c.prix - a.prix || a.t - c.t);
     const asks = e.offres.filter((o) => o.cote === 'vente').sort((a, c) => a.prix - c.prix || a.t - c.t);
-    const voirAnnonce = e.phase === 'trading' && !!p && !monTour;
+    const voirAnnonce = e.phase === 'trading' && !!p && !monTour && !enNews;
     const zoneAnnonce = $('j-annonce-cours');
     zoneAnnonce.classList.toggle('cache', !voirAnnonce);
     zoneAnnonce.classList.toggle('a-repondre', peutRepondre);
@@ -1445,26 +1526,37 @@
       $('j-qui-annonce').textContent = aMoi ? 'Ton annonce' : p.nom;
       poserAvatar($('j-avatar-annonce'), avatarDe(p.id));
       $('j-num-parole').textContent = `${p.index + 1} / ${p.total}`;
-      $('j-essai').classList.toggle('cache', !(p.essai > 1));
-      $('j-essai').textContent = p.essai > 1 ? `Essai ${p.essai}/${p.essaisMax}` : '';
+      $('j-essai').classList.remove('cache');
+      $('j-essai').textContent = `Tour de table ${p.table}/${p.tables}`;
       const enAttente = p.etape === 'annonce';
       $('j-annonce-vide').classList.toggle('cache', !enAttente);
       $('j-annonce-vide').textContent = enAttente ? `${p.nom} réfléchit à ses prix…` : '';
       $('j-annonce-prix').classList.toggle('cache', enAttente);
+      // Avant / maintenant : les annonces précédentes de ce joueur pendant ce tour
+      const siennes = e.annonces.filter((a) => a.joueurId === p.id);
+      const avant = enAttente ? siennes : siennes.slice(0, -1);
+      $('j-annonce-avant').textContent = avant.length
+        ? 'Avant : ' + avant.map((a) => `${a.achat}–${a.vente}`).join(' → ') + (enAttente ? '' : ' · maintenant :')
+        : '';
+      $('j-annonce-avant').classList.toggle('cache', !avant.length);
       const places = $('j-places');
       places.classList.toggle('cache', enAttente);
       if (!enAttente) {
-        const max = p.dealsMax || 3;
+        const max = p.dealsMax || 1;
         const recus = Math.min(max, p.dealsRecus || 0);
         vider(places);
         for (let k = 0; k < max; k++) places.appendChild(el('i', k < recus ? 'pris' : ''));
-        places.appendChild(el('span', null, recus >= max ? 'Annonce complète'
-          : `${max - recus} deal${max - recus > 1 ? 's' : ''} possible${max - recus > 1 ? 's' : ''} sur cette annonce`));
+        places.appendChild(el('span', null, recus >= max ? 'Annonce remplie'
+          : `${recus} contrat${recus > 1 ? 's' : ''} pris sur ${max}`));
       }
     }
-    remplirOffres($('j-bids'), bids, 'Plus disponible', peutRepondre, pos, L, moi.id);
-    remplirOffres($('j-asks'), asks, 'Plus disponible', peutRepondre, pos, L, moi.id);
+    remplirOffres($('j-bids'), bids, 'Plus disponible', peutRepondre, moi.id);
+    remplirOffres($('j-asks'), asks, 'Plus disponible', peutRepondre, moi.id);
     $('btn-passer').classList.toggle('cache', !peutRepondre);
+    $('btn-passer').textContent = prisIci ? 'J’ai fini' : 'Passe (je ne prends rien)';
+
+    // Historique des annonces du tour (par joueur)
+    rendreAnnonces($('j-annonces'), $('j-annonces-panneau'), e, moi.id);
 
     // Écrans « Prêts ? » (avant le tour) et STOP (avant la révélation)
     rendrePrets(e, moi, grande);
@@ -1523,6 +1615,7 @@
           if (!etat || etat.phase !== 'revelation') return; // partie déjà terminée : pas de confettis par-dessus le podium
           mg.className = 'mon-gain ' + classeSigne(gain);
           $('j-detail-gains').classList.remove('cache');
+          poserDetailNews($('j-somme-news'), h, false);
           compter(mg, gain, 900, texteGain, () => {
             mg.dataset.anime = '';
             mg.classList.add(gain < 0 ? 'perd' : 'gagne');
@@ -1548,7 +1641,8 @@
           : `Vente à ${d.prix} : ${d.prix} − ${h.somme} = ${fmtSigne(d.prix - h.somme)}`));
       });
       if (!mesDealsTour.length) det.appendChild(el('li', null, 'Aucun deal ce tour-ci : gain nul.'));
-    }
+      poserDetailNews($('j-somme-news'), h, det.classList.contains('cache'));
+    } else $('j-somme-news').classList.add('cache');
     rendreClassementTour($('j-classement'), $('j-classement-liste'), $('j-classement-sur'), h, moi.id);
   }
 
@@ -1566,7 +1660,8 @@
       if (!mouvementReduit()) box.classList.add('entre');
     }
     $('j-prets-num').textContent = e.tour;
-    $('j-prets-total').textContent = e.nbTours;
+    $('j-prets-total').textContent = e.nbTours || '';
+    document.querySelector('#j-prets .ep-sur').classList.toggle('cache', !e.nbTours);
     const joueurs = e.joueurs.filter((j) => !j.exclu);
     // Moi d'abord, puis les autres dans l'ordre d'arrivée
     joueurs.sort((a, b) => (a.id === moi.id ? -1 : b.id === moi.id ? 1 : 0));
@@ -1627,6 +1722,7 @@
     };
     mesDealsTour.forEach((d) => chip(d.sens === 'achat' ? 'Achat' : 'Vente', String(d.prix), d.sens === 'achat' ? 'bleu' : 'rouge'));
     if (!mesDealsTour.length) chip('Deals', '0');
+    chip('Contrats', `${moi.dealsTour}/${e.contrats}`);
     chip('Position', fmtSigne(moi.position), classeSigne(moi.position));
     if (moi.carte !== null) {
       const rouge = moi.enseigne === 'coeur' || moi.enseigne === 'carreau';
@@ -1643,7 +1739,7 @@
     const e = etat;
     box.classList.toggle('cache', !h);
     if (!h) { box.classList.remove('plein', 'termine'); return; }
-    elSur.textContent = `Après le tour ${h.tour} sur ${e.nbTours}`;
+    elSur.textContent = e.nbTours ? `Après le tour ${h.tour} sur ${e.nbTours}` : `Après le tour ${h.tour}`;
     // Totaux avant ce tour et après ce tour, à partir des tours déjà révélés
     const totaux = new Map();
     for (const r of e.historique) {
@@ -1767,7 +1863,7 @@
    * Si on reconstruisait tout à chaque mise à jour, un doigt posé sur « Deal ! » pendant
    * qu'un autre deal arrive perdrait son appui.
    */
-  function remplirOffres(ul, offres, texteVide, ouvert, pos, L, moiId) {
+  function remplirOffres(ul, offres, texteVide, ouvert, moiId) {
     const existantes = new Map();
     for (const li of [...ul.children]) {
       if (li.dataset.id) existantes.set(li.dataset.id, li); else li.remove();
@@ -1804,7 +1900,7 @@
       }
       const bouton = li.querySelector('button');
       if (bouton.dataset.accepter && bouton.dataset.attente !== '1') {
-        bouton.disabled = !ouvert || (o.cote === 'achat' ? pos <= -L : pos >= L);
+        bouton.disabled = !ouvert;
       }
       if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null); // ne bouge que si l'ordre change
     });
@@ -1831,19 +1927,21 @@
     $('a-nb').textContent = actifs.length;
     remplirListeJoueurs($('a-liste-lobby'), actifs, { exclure: true });
     $('a-demo').classList.toggle('cache', !e.demo);
-    if (document.activeElement !== $('sel-tours')) $('sel-tours').value = String(e.nbTours);
-    if (document.activeElement !== $('sel-delai')) $('sel-delai').value = String(e.delai);
+    majReglagesLobby('sel-', $('a-conseil'), actifs.length);
     const manque = e.minJoueurs - actifs.length;
     $('btn-demarrer').disabled = manque > 0;
     $('a-min').textContent = manque > 0
       ? `Il faut au moins ${e.minJoueurs} joueurs pour lancer (encore ${manque}).`
-      : `Prêt : ${actifs.length} joueurs, ${e.nbTours} tour${e.nbTours > 1 ? 's' : ''}.`;
+      : `Prêt : ${actifs.length} joueurs, ${LIB_PARTIE[e.partie]}.`;
   }
 
   function rendreJeuAnimateur(actifs) {
     const e = etat;
-    $('a-tour').textContent = `Tour ${e.tour} / ${e.nbTours}`;
     const p = e.parole;
+    $('a-tour').textContent = `Tour ${fmtTour(e)}` + (e.phase === 'trading' && p ? ` · tour de table ${p.table}/${p.tables}` : '');
+    majChronoPartie();
+    rendreNews($('a-news'), e.phase === 'trading' || e.phase === 'stop' ? e.news : null);
+    rendreAnnonces($('a-annonces'), $('a-annonces-panneau'), e, null);
     let textePhase = '';
     if (e.phase === 'distribution') {
       const actifs = e.joueurs.filter((j) => !j.exclu);
@@ -1853,26 +1951,27 @@
         : `Cartes distribuées : ${prets}/${actifs.length} joueurs ont vu leur carte.`;
     }
     else if (e.phase === 'trading' && p) {
-      textePhase = p.etape === 'annonce'
-        ? `${p.nom} annonce ses prix…${p.essai > 1 ? ` (essai ${p.essai}/${p.essaisMax})` : ''}`
-        : `Les autres répondent : ${p.repondus.length} / ${Math.max(0, e.nbJoueursTour - 1)}`;
-    } else if (e.phase === 'stop') textePhase = 'Stop ! Tout le monde a parlé.';
+      textePhase = p.etape === 'news' ? 'Flash info ! La parole reprend dans un instant…'
+        : p.etape === 'annonce' ? `${p.nom} annonce ses prix…`
+          : `${p.dealsRecus} contrat${p.dealsRecus > 1 ? 's' : ''} pris sur ${p.dealsMax} · ${p.repondus.length} joueur${p.repondus.length > 1 ? 's ont' : ' a'} fini`;
+    } else if (e.phase === 'stop') textePhase = 'Stop ! Les tours de table sont terminés.';
     else if (e.phase === 'revelation') textePhase = 'Révélation';
     const phase = $('a-phase');
     phase.textContent = textePhase;
     phase.className = 'phase ' + (e.phase === 'trading' ? 'vert' : '');
-    $('a-chrono').textContent = e.phase === 'trading' && p ? p.nom : e.phase === 'stop' ? 'Stop' : '—';
-    $('a-avatar').classList.toggle('cache', !(e.phase === 'trading' && p));
-    if (e.phase === 'trading' && p) poserAvatar($('a-avatar'), avatarDe(p.id));
+    const parle = e.phase === 'trading' && p && p.etape !== 'news';
+    $('a-chrono').textContent = parle ? p.nom : e.phase === 'trading' ? 'Flash info' : e.phase === 'stop' ? 'Stop' : '—';
+    $('a-avatar').classList.toggle('cache', !parle);
+    if (parle) poserAvatar($('a-avatar'), avatarDe(p.id));
     afficherOrdre($('a-ordre'), p, null);
     $('btn-joueur-suivant').classList.toggle('cache', e.phase !== 'trading');
 
     $('btn-lancer').classList.toggle('cache', e.phase !== 'distribution');
     $('btn-arreter').classList.toggle('cache', e.phase !== 'trading');
     $('btn-reveler').classList.toggle('cache', e.phase !== 'stop');
-    $('btn-suivant').classList.toggle('cache', !(e.phase === 'revelation' && e.tour < e.nbTours));
+    $('btn-suivant').classList.toggle('cache', !(e.phase === 'revelation' && !dernierTour(e)));
     $('btn-terminer').classList.toggle('cache', e.phase !== 'revelation');
-    $('btn-terminer').textContent = e.tour >= e.nbTours ? 'Terminer : voir le débrief' : 'Terminer la partie maintenant';
+    $('btn-terminer').textContent = dernierTour(e) ? 'Terminer : voir le débrief' : 'Terminer la partie maintenant';
 
     const prix = e.deals.map((d) => d.prix);
     $('a-nbdeals').textContent = e.deals.length;
@@ -1918,6 +2017,7 @@
       rendreRevelation(h, $('a-somme'), $('a-cartes'), null);
       const ul = $('a-gains');
       ul.classList.toggle('cache', $('a-somme').dataset.anime === '1'); // gains montrés après la somme
+      poserDetailNews($('a-somme-news'), h, $('a-somme').dataset.anime === '1');
       vider(ul);
       h.gains.slice().sort((a, b) => b.gain - a.gain).forEach((g) => {
         const li = el('li');
@@ -1937,8 +2037,8 @@
       const tr = el('tr');
       tr.appendChild(el('td', null, j.nom + (j.robot ? ' (robot)' : '')));
       tr.appendChild(el('td', j.exclu ? 'rouge' : j.connecte ? 'vert' : 'doux', j.exclu ? 'exclu' : j.connecte ? 'en ligne' : 'hors ligne'));
-      tr.appendChild(el('td', 'num' + (Math.abs(j.position) >= e.limite ? ' rouge' : ''), j.exclu ? '—' : fmtSigne(j.position)));
-      tr.appendChild(el('td', 'num', j.nbDeals));
+      tr.appendChild(el('td', 'num', j.exclu ? '—' : fmtSigne(j.position)));
+      tr.appendChild(el('td', 'num' + (j.dealsTour >= e.contrats ? ' rouge' : ''), `${j.dealsTour} / ${e.contrats}`));
       const tot = totaux.has(j.id) ? totaux.get(j.id) : null;
       tr.appendChild(el('td', 'num ' + classeSigne(tot), fmtSigne(tot)));
       const td = el('td');
@@ -2115,9 +2215,10 @@
       fm.textContent = `${n} joueurs · ${f.toursJoues} tour${f.toursJoues > 1 ? 's' : ''}`;
       fm.className = 'fin-moi';
     }
-    $('f-sommes').textContent = f.sommes.length
+    $('f-sommes').textContent = (f.sommes.length
       ? 'La Corbeille valait : ' + f.sommes.map((v, i) => `tour ${i + 1} = ${v}`).join(' · ')
-      : '';
+      : '') + (f.news && f.news.length ? ' — Flash info : ' + f.news.map((n) => `tour ${n.tour}, ${n.titre} (${n.effet})`).join(' · ') : '')
+      + (f.cloturee ? ' — Partie arrêtée par la cloche de clôture.' : '');
 
     // Podium : 2e, 1er, 3e
     const podium = $('f-podium');
@@ -2159,8 +2260,7 @@
       const det = el('div', 'cl-details');
       l.gainsParTour.forEach((g, t) => det.appendChild(el('span', classeSigne(g), `T${t + 1} ${g === null ? '—' : fmtSigne(g)}`)));
       det.appendChild(el('span', null, `${l.nbDeals} deal${l.nbDeals > 1 ? 's' : ''}`));
-      det.appendChild(el('span', null, `position max ${l.posMax}`));
-      det.appendChild(el('span', l.limite ? 'rouge' : null, l.limite ? 'limite touchée' : 'limite jamais touchée'));
+      det.appendChild(el('span', l.limite ? 'rouge' : null, l.limite ? `${f.contrats} contrats atteints` : 'limite de contrats jamais atteinte'));
       corps.appendChild(det);
       li.appendChild(corps);
       li.appendChild(el('strong', 'cl-score ' + classeSigne(l.total), fmtSigne(l.total)));
@@ -2224,10 +2324,10 @@
       L.push(ligne(['CLASSEMENT']));
       const entete = ['Rang', 'Joueur', 'Score final'];
       for (let i = 1; i <= rep.toursJoues; i++) entete.push('Gain tour ' + i);
-      entete.push('Nombre de deals', 'Position max', 'Limite touchée', 'Robot', 'Exclu', 'Sa règle pour la prochaine session');
+      entete.push('Nombre de contrats', 'Limite de contrats atteinte', 'Robot', 'Exclu', 'Sa règle pour la prochaine session');
       L.push(ligne(entete));
       rep.classement.forEach((l) => {
-        L.push(ligne([l.rang, l.nom, l.total, ...l.gainsParTour, l.nbDeals, l.posMax,
+        L.push(ligne([l.rang, l.nom, l.total, ...l.gainsParTour, l.nbDeals,
           l.limite ? 'oui' : 'non', l.robot ? 'oui' : 'non', l.exclu ? 'oui' : 'non', l.regle]));
       });
       const blob = new Blob([String.fromCharCode(0xfeff) + L.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -2275,6 +2375,94 @@
       box.scrollTo({ left: actuel.offsetLeft - box.clientWidth / 2 + actuel.offsetWidth / 2, behavior: mouvementReduit() ? 'auto' : 'smooth' });
     }
   }
+
+  /** « Cartes : 54 · Flash info × 2 → 108 », montré seulement une fois la valeur tombée. */
+  function poserDetailNews(elt, h, cacher) {
+    const voir = !!(h && h.news) && !cacher;
+    elt.classList.toggle('cache', !voir);
+    if (voir) elt.textContent = `Cartes : ${h.sommeCartes} · Flash info « ${h.news.titre} » : ${h.news.effet} → ${h.somme}`;
+  }
+
+  /** Rappel de la news tombée pendant le tour (elle reste à l'écran jusqu'à la révélation). */
+  function rendreNews(box, news) {
+    box.classList.toggle('cache', !news);
+    if (!news) return;
+    const cle = news.id + ':' + news.titre + ':' + news.effet;
+    if (box.dataset.cle === cle) return;
+    box.dataset.cle = cle;
+    box.className = 'news-rappel ' + news.perso + (news.rare ? ' rare' : '');
+    vider(box);
+    box.appendChild(el('span', 'news-sur', news.rare ? 'Flash info · rare' : 'Flash info'));
+    box.appendChild(el('strong', 'news-titre', news.titre));
+    box.appendChild(el('span', 'news-effet', news.effet));
+  }
+
+  /**
+   * Historique des annonces du tour, joueur par joueur dans l'ordre de parole :
+   * « Alice  48–54 → 50–56 → 52–57 », avec les contrats pris sur chaque annonce.
+   */
+  function rendreAnnonces(ul, panneau, e, moiId) {
+    const voir = (e.phase === 'trading' || e.phase === 'stop') && e.annonces.length > 0;
+    panneau.classList.toggle('cache', !voir);
+    if (!voir) return;
+    const ordre = e.parole ? e.parole.ordre.map((x) => x.id) : [];
+    const parJoueur = new Map();
+    for (const a of e.annonces) {
+      if (!parJoueur.has(a.joueurId)) parJoueur.set(a.joueurId, { nom: a.nom, liste: [] });
+      parJoueur.get(a.joueurId).liste.push(a);
+    }
+    const ids = [...parJoueur.keys()].sort((x, y) => {
+      const ix = ordre.indexOf(x);
+      const iy = ordre.indexOf(y);
+      return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
+    });
+    vider(ul);
+    for (const id of ids) {
+      const { nom, liste } = parJoueur.get(id);
+      const li = el('li', id === moiId ? 'moi' : '');
+      const qui = el('span', 'ha-qui');
+      const av = el('span', 'avatar');
+      poserAvatar(av, avatarDe(id));
+      qui.appendChild(av);
+      qui.appendChild(el('b', null, id === moiId ? 'Toi' : nom));
+      li.appendChild(qui);
+      const prix = el('span', 'ha-prix');
+      liste.forEach((a, k) => {
+        if (k > 0) prix.appendChild(el('span', 'ha-fleche', '→'));
+        const c = el('span', 'ha-annonce' + (a.apresNews && !(liste[k - 1] && liste[k - 1].apresNews) ? ' apres-news' : ''));
+        c.title = `Tour de table ${a.table}`;
+        c.appendChild(el('span', 'bleu', String(a.achat)));
+        c.appendChild(document.createTextNode('–'));
+        c.appendChild(el('span', 'rouge', String(a.vente)));
+        c.appendChild(el('small', null, ` ${a.deals}/${a.max}`));
+        prix.appendChild(c);
+      });
+      li.appendChild(prix);
+      ul.appendChild(li);
+    }
+  }
+
+  /** Chrono d'une partie à durée : temps avant la zone de clôture, puis « Clôture imminente ». */
+  let chronoRecu = { t: 0, reste: 0 };
+  function majChronoPartie() {
+    const c = etat && etat.chrono;
+    for (const id of ['j-chrono-partie', 'a-chrono-partie']) {
+      const elt = $(id);
+      if (!elt) continue;
+      elt.classList.toggle('cache', !c || etat.phase === 'fin');
+      if (!c) continue;
+      if (c.cloturee) { elt.textContent = 'Marché clôturé'; elt.className = 'chrono-partie clos'; continue; }
+      const reste = Math.max(0, chronoRecu.reste - (Date.now() - chronoRecu.t));
+      if (c.zone || reste <= 0) { elt.textContent = 'Clôture imminente !'; elt.className = 'chrono-partie zone'; continue; }
+      const sec = Math.ceil(reste / 1000);
+      const mm = Math.floor(sec / 60);
+      const ss = String(sec % 60).padStart(2, '0');
+      elt.textContent = `Clôture dans ${mm}:${ss} + 3 min`;
+      elt.title = 'Le couperet tombe à un moment imprévisible dans les 3 dernières minutes.';
+      elt.className = 'chrono-partie';
+    }
+  }
+  setInterval(majChronoPartie, 1000);
 
   function afficherOrdre(elOrdre, p, moiId) {
     vider(elOrdre);
